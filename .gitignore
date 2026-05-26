@@ -1,0 +1,28 @@
+# ── Python ────────────────────────
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+
+# ── Data ────────────────────────
+# User data
+data/profiles/ 
+
+# ── Virtual environment ──────────
+.venv/
+venv/
+env/
+
+# ── Environment secrets ──────────
+.env
+
+# ── IDE / Editor ─────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# ── OS files ─────────────────────
+.DS_Store
+Thumbs.db
