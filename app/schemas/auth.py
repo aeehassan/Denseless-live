@@ -83,7 +83,7 @@ class UpdateProfileRequest(BaseModel):
     }
 
 
-# ─── Response models ─────────────────────────────────────────────────────────
+# ─── Response bodies/models ─────────────────────────────────────────────────────────
 
 
 class TokenResponse(BaseModel):

@@ -1,11 +1,11 @@
 """
 app/routers/auth.py
 ─────────────────────────────────────────────────────────────────────────────
-Authentication and account management endpoints.
+Authentication (login/signup) and account management endpoints.
 
     POST   /auth/signup          Register new student + init learner profile
     POST   /auth/login           Authenticate, receive JWT
-    GET    /auth/me              Get own user + profile data
+    GET    /auth/me              Identify user + get their learner profile data
     PATCH  /auth/me              Update name / phone / learning_pace
     DELETE /auth/account         Soft-delete account (stamps deleted_at)
 
@@ -83,7 +83,7 @@ async def signup(payload: SignupRequest):
             detail="Failed to create user account. Please try again.",
         )
 
-    # 3. Init learner profile (rollback user on failure)
+    # 3. Init learner profile (rollback user on failure) -- Delete the user if account creation fails
     profile_row = {
         "id": str(uuid.uuid4()),
         "user_id": user_id,
