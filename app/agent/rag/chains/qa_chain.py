@@ -4,17 +4,24 @@ qa_chain.py
 Chat-aware, rate-limit-aware QA chain for CogniLearn.
 
 Memory architecture:
-    STM — ConversationSummaryBufferMemory (within-session context compression)
-    LTM — LangMem semantic memory (cross-session concept + misconception retention)
+    STM — running summary stored in chats.stm_summary + chats.stm_turn_count
+    LTM — semantic memories stored in ltm_memories table (append-only rows)
 
 Entry points:
-    list_conversations(student_id)          → list of saved conversation names
-    run_qa_chain(...)                       → main QA entry point (@token_guard)
-    view_ltm(student_id)                    → human-readable LTM dump string
+    list_conversations(student_id)  → list of saved chat records
+    run_qa_chain(...)               → main QA entry point (@token_guard)
+    view_ltm(student_id)            → human-readable LTM dump string
 
-Storage layout:
-    data/chat_history/{student_id}/{convo_name}.json   ← full history per conversation
-    data/ltm/{student_id}/memories.db                  ← LangMem SQLite persistence
+Storage — Supabase only, no local files:
+    chats.messages         ← full message history (jsonb array)
+    chats.stm_summary      ← running compressed summary
+    chats.stm_turn_count   ← turn counter
+    ltm_memories.value     ← one row per extracted long-term memory
+
+Question source:
+    The student's question is read from the last human message in
+    chats.messages. The router appends the human message before calling
+    this chain. This chain appends the assistant message after generating.
 
 Rate limiting mirrors all other chains:
     USE_GEMINI = False  →  local Ollama, no delays, rate-limit handling off.
@@ -22,33 +29,31 @@ Rate limiting mirrors all other chains:
 
 NOTE on LangMem imports:
     Assumed package: pip install langmem
-    If your installed version differs, adjust the two imports marked [LANGMEM IMPORT]
-    below. All LangMem calls are isolated to _init_ltm_store(), _query_ltm(),
-    and _update_ltm() so fixes are localised.
+    If your installed version differs, adjust the import marked [LANGMEM IMPORT]
+    below. All LangMem calls are isolated to _update_ltm() so fixes are localised.
+    InMemoryStore (LangGraph) is no longer used — LTM persists directly to Supabase.
 """
 
 import json
 import logging
 import time
-from pathlib import Path
+from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 from json_repair import repair_json
 from langchain_core.documents import Document
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import HumanMessage, AIMessage
 from langchain_core.prompts import ChatPromptTemplate
-from langchain_community.vectorstores import Chroma
 from langchain_core.output_parsers import JsonOutputParser
-from langchain_classic.memory import ConversationSummaryBufferMemory  # STM
 
 # ── [LANGMEM IMPORT] ──────────────────────────────────────────────────────────
-# Adjust these two lines if your langmem version exposes a different API.
-from langmem import create_memory_manager  # LTM manager
-from langgraph.store.memory import InMemoryStore  # LangGraph's store
+# Adjust this line if your langmem version exposes a different API.
+from langmem import create_memory_manager  # LTM extraction only
 # ─────────────────────────────────────────────────────────────────────────────
 
+from app.database import supabase
 from app.agent.rag.retrieval.retriever import get_semantic_chunks
+from app.agent.rag.ingestion.vector_store import SupabaseStore
 from app.services.token_service import token_guard
 from app.agent.rag.prompts import (
     REFORMULATION_PROMPT,
@@ -71,14 +76,8 @@ _RPM_BACKOFF_SECONDS: list[int] = [15, 30, 60]
 _MAX_RATE_LIMIT_RETRIES: int = 3
 _MAX_QA_RETRIES: int = 3
 
-
 # Max token buffer before ConversationSummaryBufferMemory starts summarising.
 _STM_MAX_TOKEN_LIMIT: int = 600
-
-CHAT_HISTORY_DIR = (
-    Path(__file__).parent.parent.parent.parent.parent / "data" / "chat_history"
-)
-LTM_DIR = Path(__file__).parent.parent.parent.parent.parent / "data" / "ltm"
 
 # ─────────────────────────────────────────────────────────────────────────────
 # CUSTOM EXCEPTION
@@ -109,7 +108,7 @@ class _SyntheticResponse:
     Wraps qa_chain output for token_guard compatibility.
 
     Attributes:
-        content (dict): Keys — answer, source_pages, convo_name, grounded, ltm_usage.
+        content (dict): Keys — answer, source_pages, chat_id, grounded, ltm_usage.
         usage_metadata (dict): Accumulated token counts for QA + STM + reformulation.
                                LangMem's internal calls are reported separately in
                                content["ltm_usage"] for the router to deduct manually.
@@ -148,7 +147,7 @@ def _accumulate_tokens(base: dict, new: dict) -> dict:
     Non-integer values (e.g. nested dicts like input_token_details) are skipped.
 
     Example:
-        >>> _accumulate_tokens({"input_tokens": 300}, {"input_tokens": 210, "input_token_details": {"cache_read": 0}})
+        >>> _accumulate_tokens({"input_tokens": 300}, {"input_tokens": 210})
         {"input_tokens": 510}
     """
     result = dict(base)
@@ -227,29 +226,140 @@ def _extract_source_pages(chunks: List[Document]) -> List[int]:
     return sorted(pages)
 
 
-def _sanitise_convo_name(convo_name: str) -> str:
+# ─────────────────────────────────────────────────────────────────────────────
+# PRIVATE HELPERS — STM (Supabase)
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+def _load_chat(student_id: str, chat_id: str) -> dict:
     """
-    Strips characters unsafe for filenames from the conversation name.
+    Loads the full chat record for a given chat_id from Supabase.
+
+    Returns a dict with keys: messages (list), stm_summary (str),
+    stm_turn_count (int).
 
     Args:
-        convo_name: Raw conversation name from the caller.
+        student_id: Scoped to prevent cross-user reads.
+        chat_id:    UUID of the chats row.
 
     Returns:
-        Sanitised string safe for use as a .json filename.
+        Dict: {"messages": list, "stm_summary": str, "stm_turn_count": int}
+
+    Raises:
+        ValueError:   If the chat is not found.
+        RuntimeError: If the Supabase query fails.
 
     Example:
-        >>> _sanitise_convo_name("Week 3: Sorting/Searching")
-        "Week 3_ Sorting_Searching"
+        >>> chat = _load_chat("student_42", "chat-uuid")
+        [qa_chain] Chat loaded — 4 message(s), 3 turns summarised.
     """
-    unsafe = r'\/:*?"<>|'
-    result = convo_name
-    for char in unsafe:
-        result = result.replace(char, "_")
-    return result.strip()
+    try:
+        result = (
+            supabase.table("chats")
+            .select("messages, stm_summary, stm_turn_count")
+            .eq("id", chat_id)
+            .eq("user_id", student_id)
+            .single()
+            .execute()
+        )
+
+        if not result.data:
+            raise ValueError(
+                f"Chat '{chat_id}' not found for student '{student_id}'."
+            )
+
+        data = result.data
+        messages = data.get("messages") or []
+        stm_summary = data.get("stm_summary") or ""
+        stm_turn_count = data.get("stm_turn_count") or 0
+
+        print(
+            f"[qa_chain] Chat loaded — "
+            f"{len(messages)} message(s), {stm_turn_count} turns summarised."
+        )
+        return {
+            "messages":      messages,
+            "stm_summary":   stm_summary,
+            "stm_turn_count": stm_turn_count,
+        }
+
+    except ValueError:
+        raise
+    except Exception as e:
+        raise RuntimeError(
+            f"Failed to load chat '{chat_id}' for student '{student_id}'. "
+            f"Error: {e}"
+        ) from e
+
+
+def _save_chat(
+    chat_id: str,
+    messages: list,
+    updated_summary: str,
+    updated_turn_count: int,
+) -> None:
+    """
+    Writes the updated messages array and STM state back to the chats row.
+
+    Called once at the end of each QA turn after the assistant message has
+    been appended to the messages list.
+
+    Args:
+        chat_id:             UUID of the chats row.
+        messages:            Full updated messages list including the new AI message.
+        updated_summary:     New STM summary string after folding in this turn.
+        updated_turn_count:  Incremented turn count.
+
+    Raises:
+        RuntimeError: If the Supabase update fails.
+    """
+    try:
+        supabase.table("chats").update(
+            {
+                "messages":       messages,
+                "stm_summary":    updated_summary,
+                "stm_turn_count": updated_turn_count,
+                "updated_at":     datetime.utcnow().isoformat(),
+            }
+        ).eq("id", chat_id).execute()
+
+        print(
+            f"[qa_chain] Chat saved — "
+            f"{len(messages)} message(s), {updated_turn_count} turns summarised."
+        )
+
+    except Exception as e:
+        raise RuntimeError(
+            f"Failed to save chat '{chat_id}'. Error: {e}"
+        ) from e
+
+
+def _extract_last_human_message(messages: list) -> Optional[str]:
+    """
+    Extracts the content of the last message with role "human" from the messages list.
+
+    Args:
+        messages: List of {"role": str, "content": str} dicts from chats.messages.
+
+    Returns:
+        The content string of the last human message, or None if none found.
+
+    Example:
+        >>> _extract_last_human_message([
+        ...     {"role": "human",     "content": "What is recursion?"},
+        ...     {"role": "assistant", "content": "Recursion is..."},
+        ...     {"role": "human",     "content": "Can you give an example?"},
+        ... ])
+        "Can you give an example?"
+    """
+    for msg in reversed(messages):
+        if msg.get("role") == "human":
+            return msg.get("content", "").strip()
+    return None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# PRIVATE HELPERS — STM
+# PRIVATE HELPERS — STM summary
 # ─────────────────────────────────────────────────────────────────────────────
 
 
@@ -276,16 +386,6 @@ def _update_stm_summary(
 
     Raises:
         RuntimeError: If summarisation fails unexpectedly.
-
-    Example:
-        >>> updated = _update_stm_summary(
-        ...     "Student asked about merge sort.",
-        ...     "What about quicksort?",
-        ...     "Quicksort uses a pivot...",
-        ...     llm
-        ... )
-        "Student asked about merge sort. They then asked about quicksort —
-         the assistant explained pivot selection and average-case O(n log n) complexity."
     """
     _UPDATE_SUMMARY_PROMPT = ChatPromptTemplate.from_messages(
         [
@@ -340,152 +440,53 @@ def _update_stm_summary(
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# PRIVATE HELPERS — LTM
-# ─────────────────────────────────────────────────────────────────────────────
-
-# ─────────────────────────────────────────────────────────────────────────────
-# PRIVATE HELPERS — LTM (corrected for langmem 0.0.30)
+# PRIVATE HELPERS — LTM (Supabase)
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-def _ltm_path(student_id: str) -> Path:
-    """Returns the JSON persistence path for a student's LTM store."""
-    path = LTM_DIR / student_id
-    path.mkdir(parents=True, exist_ok=True)
-    return path / "memories.json"
-
-
-def _load_ltm_store(student_id: str) -> InMemoryStore:
+def _query_ltm(student_id: str, question: str) -> str:
     """
-    Loads a student's LTM memories from disk into a fresh InMemoryStore.
+    Searches ltm_memories for memories relevant to the current question.
 
-    InMemoryStore is the runtime store. JSON on disk is the persistence layer.
-    On first call (no file yet) returns an empty store.
+    Loads all memories for the student then applies the same keyword filter
+    as the original InMemoryStore version. Supabase is the persistence layer;
+    no in-memory store is involved.
 
     Args:
-        student_id: Unique student identifier.
-
-    Returns:
-        InMemoryStore pre-populated with the student's saved memories.
-
-    Raises:
-        RuntimeError: If the JSON file exists but cannot be parsed.
-
-    Example:
-        >>> store = _load_ltm_store("student_42")
-        [qa_chain] LTM store loaded for student 'student_42' (3 memories).
-    """
-    store = InMemoryStore()
-    json_path = _ltm_path(student_id)
-
-    if not json_path.exists():
-        print(
-            f"[qa_chain] No LTM file found — starting fresh for student '{student_id}'."
-        )
-        return store
-
-    try:
-        with open(json_path, "r", encoding="utf-8") as f:
-            memories = json.load(
-                f
-            )  # list of {"namespace": [...], "key": str, "value": str}
-
-        for mem in memories:
-            store.put(
-                namespace=tuple(mem["namespace"]),
-                key=mem["key"],
-                value={"content": mem["value"]},
-            )
-        print(
-            f"[qa_chain] LTM store loaded for student '{student_id}' ({len(memories)} memories)."
-        )
-        return store
-
-    except Exception as e:
-        raise RuntimeError(
-            f"Failed to load LTM store from {json_path}. Error: {e}"
-        ) from e
-
-
-def _save_ltm_store(student_id: str, store: InMemoryStore) -> None:
-    """
-    Serializes all memories from the InMemoryStore back to JSON on disk.
-
-    Args:
-        student_id: Unique student identifier.
-        store:      The InMemoryStore instance after LTM update.
-
-    Raises:
-        OSError: If the file cannot be written.
-
-    Example:
-        >>> _save_ltm_store("student_42", store)
-        [qa_chain] LTM store saved for student 'student_42' (4 memories).
-    """
-    namespace = ("ltm", student_id)
-    items = store.search(namespace)  # returns list of Item objects
-
-    memories = [
-        {
-            "namespace": list(item.namespace),
-            "key": item.key,
-            "value": item.value.get("content", str(item.value)),
-        }
-        for item in items
-    ]
-
-    json_path = _ltm_path(student_id)
-
-    try:
-        with open(json_path, "w", encoding="utf-8") as f:
-            json.dump(memories, f, indent=4)
-        print(
-            f"[qa_chain] LTM store saved for student '{student_id}' ({len(memories)} memories)."
-        )
-    except OSError as e:
-        raise OSError(f"Failed to save LTM store to {json_path}. OS error: {e}") from e
-
-
-def _query_ltm(
-    store: InMemoryStore,
-    question: str,
-    student_id: str,
-) -> str:
-    """
-    Searches the InMemoryStore for memories relevant to the current question.
-
-    Uses basic keyword search across stored memory content since InMemoryStore
-    does not support vector similarity without an embedding index configured.
-
-    Args:
-        store:      Pre-loaded InMemoryStore for the student.
+        student_id: Used to scope the query to this student's memories.
         question:   The student's current question.
-        student_id: Used for namespace scoping.
 
     Returns:
         Numbered string of relevant memories, or "" if none found.
 
     Example:
-        >>> ctx = _query_ltm(store, "What is Big-O notation?", "student_42")
+        >>> ctx = _query_ltm("student_42", "What is Big-O notation?")
         "1. Student previously confused O(n) with O(n²) when describing bubble sort."
     """
-    namespace = ("ltm", student_id)
-
     try:
-        items = store.search(namespace)
+        result = (
+            supabase.table("ltm_memories")
+            .select("value")
+            .eq("user_id", student_id)
+            .execute()
+        )
 
-        if not items:
+        memories = [
+            row["value"]
+            for row in (result.data or [])
+            if row.get("value")
+        ]
+
+        if not memories:
             print(f"[qa_chain] LTM: store is empty for student '{student_id}'.")
             return ""
 
         # Basic relevance filter — check if any question keywords appear in memory content
         question_words = set(question.lower().split())
-        relevant = []
-
-        for item in items:
-            content = item.value.get("content", "")
-            if any(word in content.lower() for word in question_words if len(word) > 3):
-                relevant.append(content)
+        relevant = [
+            mem for mem in memories
+            if any(word in mem.lower() for word in question_words if len(word) > 3)
+        ]
 
         if not relevant:
             print(f"[qa_chain] LTM: no relevant memories for this question.")
@@ -501,7 +502,6 @@ def _query_ltm(
 
 
 def _update_ltm(
-    store: InMemoryStore,
     llm: BaseChatModel,
     question: str,
     answer: str,
@@ -509,24 +509,24 @@ def _update_ltm(
 ) -> dict:
     """
     Passes the current exchange to create_memory_manager for extraction,
-    then writes any extracted memories into the InMemoryStore and persists to disk.
+    then writes any extracted memories directly into ltm_memories (Supabase).
+
+    Extraction logic (LangMem) is unchanged. Only the persistence layer changed:
+    InMemoryStore + JSON file → direct Supabase inserts.
 
     Args:
-        store:      Pre-loaded InMemoryStore for the student.
-        llm:        Language model used by langmem for memory extraction.
+        llm:        Language model used by LangMem for memory extraction.
         question:   The student's question for this turn.
         answer:     The assistant's response for this turn.
-        student_id: Used for namespace scoping.
+        student_id: Used as user_id on each inserted ltm_memories row.
 
     Returns:
-        Empty dict — langmem 0.0.30 does not expose usage_metadata.
+        Empty dict — LangMem 0.0.30 does not expose usage_metadata.
 
     Example:
-        >>> usage = _update_ltm(store, llm, "Why is quicksort slow?", "...", "student_42")
+        >>> usage = _update_ltm(llm, "Why is quicksort slow?", "...", "student_42")
         [qa_chain] LTM: 1 new memory/memories extracted and saved.
     """
-    namespace = ("ltm", student_id)
-
     try:
         manager = create_memory_manager(
             llm,
@@ -553,13 +553,11 @@ def _update_ltm(
 
         results = manager.invoke({"messages": conversation})
 
-        print(f"[qa_chain] LTM raw manager output: {results}")  # ← add this temporarily
+        print(f"[qa_chain] LTM raw manager output: {results}")
 
         if not results:
             print(f"[qa_chain] LTM: no memories extracted from this exchange.")
             return {}
-
-        import uuid
 
         new_count = 0
 
@@ -569,15 +567,15 @@ def _update_ltm(
             content = raw.content if hasattr(raw, "content") else str(raw)
 
             if content and content.strip():
-                store.put(
-                    namespace=namespace,
-                    key=item.id if hasattr(item, "id") else str(uuid.uuid4()),
-                    value={"content": content},
-                )
+                supabase.table("ltm_memories").insert(
+                    {
+                        "user_id": student_id,
+                        "value":   content.strip(),
+                    }
+                ).execute()
                 new_count += 1
 
         if new_count > 0:
-            _save_ltm_store(student_id, store)
             print(
                 f"[qa_chain] LTM: {new_count} new memory/memories extracted and saved."
             )
@@ -618,11 +616,6 @@ def _reformulate_question(
     Raises:
         RateLimitExhaustedError: If rate limit retries are exhausted.
         RuntimeError:            If reformulation fails after all retries.
-
-    Example:
-        >>> q, usage = _reformulate_question(llm, "What about its complexity?", "We discussed merge sort.")
-        >>> q
-        "What is the time complexity of merge sort?"
     """
     if not stm_summary:
         return question, {}
@@ -715,11 +708,6 @@ def _call_qa_llm(
     Raises:
         RateLimitExhaustedError: If rate limit retries are exhausted.
         RuntimeError:            If parsing fails after all retries.
-
-    Example:
-        >>> result, usage = _call_qa_llm(llm, "What is merge sort?", "", "", chunks, "average", "Sorting")
-        >>> result["grounded"]
-        True
     """
     parser = JsonOutputParser()
     prompt_string = QA_PROMPT_MAP.get(learning_pace, QA_PROMPT_MAP["average"])
@@ -835,92 +823,13 @@ def _call_qa_llm(
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# PRIVATE HELPERS — history I/O
-# ─────────────────────────────────────────────────────────────────────────────
-
-
-def _load_stm(student_id: str, convo_name: str) -> dict:
-    """
-    Loads the running STM summary for a conversation from disk.
-
-    Returns a dict with keys "summary" (str) and "turn_count" (int).
-    Returns a blank state if the file does not exist (new conversation).
-
-    Args:
-        student_id: Unique student identifier.
-        convo_name: Sanitised conversation name.
-
-    Returns:
-        Dict: {"summary": str, "turn_count": int}
-
-    Raises:
-        ValueError: If the file exists but contains invalid JSON.
-
-    Example:
-        >>> state = _load_stm("student_42", "sorting_session_1")
-        [qa_chain] STM loaded for 'sorting_session_1' (3 turns summarised).
-    """
-    path = CHAT_HISTORY_DIR / student_id / f"{convo_name}.json"
-
-    if not path.exists():
-        print(f"[qa_chain] New conversation '{convo_name}' — STM initialised empty.")
-        return {"summary": "", "turn_count": 0}
-
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            state = json.load(f)
-        print(
-            f"[qa_chain] STM loaded for '{convo_name}' "
-            f"({state.get('turn_count', 0)} turns summarised)."
-        )
-        return state
-    except json.JSONDecodeError as e:
-        raise ValueError(
-            f"STM file for '{convo_name}' contains invalid JSON. "
-            f"Path: {path}. Error: {e}"
-        ) from e
-
-
-def _save_stm(student_id: str, convo_name: str, state: dict) -> None:
-    """
-    Writes the updated STM summary state back to disk.
-
-    Args:
-        student_id: Unique student identifier.
-        convo_name: Sanitised conversation name.
-        state:      Dict with "summary" and "turn_count" keys.
-
-    Raises:
-        OSError: If the file cannot be written.
-
-    Example:
-        >>> _save_stm("student_42", "sorting_session_1", {"summary": "...", "turn_count": 4})
-        [qa_chain] STM saved for 'sorting_session_1' (4 turns summarised).
-    """
-    path = CHAT_HISTORY_DIR / student_id / f"{convo_name}.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-
-    try:
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(state, f, indent=4)
-        print(
-            f"[qa_chain] STM saved for '{convo_name}' "
-            f"({state.get('turn_count', 0)} turns summarised)."
-        )
-    except OSError as e:
-        raise OSError(
-            f"Failed to write STM for '{convo_name}'. Path: {path}. OS error: {e}"
-        ) from e
-
-
-# ─────────────────────────────────────────────────────────────────────────────
 # ENTRY POINT 1 — list_conversations
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-def list_conversations(student_id: str) -> List[str]:
+def list_conversations(student_id: str) -> List[dict]:
     """
-    Returns the list of saved conversation names for a student.
+    Returns all saved chat records for a student from Supabase.
 
     No LLM call. No @token_guard.
 
@@ -928,7 +837,7 @@ def list_conversations(student_id: str) -> List[str]:
         student_id: Unique student identifier.
 
     Returns:
-        Sorted list of conversation name strings (filenames without .json extension).
+        List of dicts with "id" and "name" keys, ordered by created_at.
         Empty list if no conversations exist yet.
 
     Raises:
@@ -936,22 +845,36 @@ def list_conversations(student_id: str) -> List[str]:
 
     Example:
         >>> list_conversations("student_42")
-        ["algorithms_week3", "sorting_deep_dive", "trees_intro"]
+        [
+            {"id": "uuid-1", "name": "Sorting Algorithms — Session 1"},
+            {"id": "uuid-2", "name": "Trees Introduction"},
+        ]
     """
     if not student_id or not isinstance(student_id, str):
         raise ValueError(
             f"'student_id' must be a non-empty string. Got: {repr(student_id)}"
         )
 
-    convo_dir = CHAT_HISTORY_DIR / student_id
+    try:
+        result = (
+            supabase.table("chats")
+            .select("id, name")
+            .eq("user_id", student_id)
+            .order("created_at")
+            .execute()
+        )
 
-    if not convo_dir.exists():
-        print(f"[qa_chain] No conversations found for student '{student_id}'.")
-        return []
+        conversations = result.data or []
+        print(
+            f"[qa_chain] Found {len(conversations)} conversation(s) "
+            f"for student '{student_id}'."
+        )
+        return conversations
 
-    names = sorted(p.stem for p in convo_dir.iterdir() if p.suffix == ".json")
-    print(f"[qa_chain] Found {len(names)} conversation(s) for student '{student_id}'.")
-    return names
+    except Exception as e:
+        raise RuntimeError(
+            f"Failed to list conversations for student '{student_id}'. Error: {e}"
+        ) from e
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -962,10 +885,9 @@ def list_conversations(student_id: str) -> List[str]:
 @token_guard
 def run_qa_chain(
     student_id: str,
-    question: str,
-    convo_name: str,
+    chat_id: str,
     from_condensed_notes: bool,
-    store: Chroma,
+    store: SupabaseStore,
     llm: BaseChatModel,
     learning_pace: str,
     current_topic: str,
@@ -974,54 +896,43 @@ def run_qa_chain(
     """
     Main QA entry point. Handles the full STM + LTM + retrieval + generation pipeline.
 
-    STM provides within-session context compression via ConversationSummaryBufferMemory.
-    LTM provides cross-session semantic memory via LangMem (per-response update,
-    LangMem decides relevance internally).
+    STM provides within-session context compression. Summary and turn count are
+    read from and written back to chats.stm_summary / chats.stm_turn_count.
+
+    LTM provides cross-session semantic memory. Memories are read from and
+    written to the ltm_memories table (per-response, LangMem decides relevance).
+
+    The student's question is read from the last human message in chats.messages.
+    The router is responsible for appending the human message to chats.messages
+    BEFORE calling this chain. This chain appends the assistant message AFTER
+    generating the answer.
 
     Args:
         student_id:           Unique student identifier.
-        question:             The student's raw question string.
-        convo_name:           Name for the conversation thread. Used as the filename.
-                              Unsafe characters are sanitised automatically.
+        chat_id:              UUID of the chats row for this conversation.
         from_condensed_notes: If True, retrieves from the condensed notes collection.
                               If False, retrieves from the original ingested PDF collection.
-        store:                Chroma vector store instance.
+        store:                SupabaseStore instance.
         llm:                  Language model instance.
         learning_pace:        "slow" | "average" | "fast" — controls explanation depth.
         current_topic:        Topic label injected into the QA prompt.
-        course:               ...
+        course:               Course name for retrieval scoping.
 
     Returns:
         _SyntheticResponse:
             content = {
                 "answer":       str,    # LLM response to the student
                 "source_pages": list,   # page numbers from retrieved chunks
-                "convo_name":   str,    # sanitised conversation name
+                "chat_id":      str,    # UUID of the chat record
                 "grounded":     bool,   # True if answer sourced from chunks
                 "ltm_usage":    dict,   # LangMem's token usage (router deducts this)
             }
             usage_metadata = accumulated token counts (QA + STM + reformulation)
 
     Raises:
-        ValueError:              On invalid inputs.
+        ValueError:              On invalid inputs or missing human message.
         RateLimitExhaustedError: If rate limit cannot be recovered from.
-        RuntimeError:            On unexpected LLM or parsing failures.
-
-    Example:
-        >>> response = run_qa_chain(
-        ...     student_id="student_42",
-        ...     question="Why is merge sort preferred over bubble sort?",
-        ...     convo_name="sorting_deep_dive",
-        ...     from_condensed_notes=False,
-        ...     current_topic="Sorting Algorithms",
-        ...     store=chroma_store,
-        ...     llm=llm,
-        ...     learning_pace="average",
-        ... )
-        >>> response.content["answer"]
-        "Merge sort runs in O(n log n) in all cases, while bubble sort degrades to O(n²)..."
-        >>> response.content["grounded"]
-        True
+        RuntimeError:            On unexpected LLM, parsing, or Supabase failures.
     """
 
     # ── Input validation ──────────────────────────────────────────────────────
@@ -1031,14 +942,9 @@ def run_qa_chain(
             f"'student_id' must be a non-empty string. Got: {repr(student_id)}"
         )
 
-    if not question or not isinstance(question, str):
+    if not chat_id or not isinstance(chat_id, str):
         raise ValueError(
-            f"'question' must be a non-empty string. Got: {repr(question)}"
-        )
-
-    if not convo_name or not isinstance(convo_name, str):
-        raise ValueError(
-            f"'convo_name' must be a non-empty string. Got: {repr(convo_name)}"
+            f"'chat_id' must be a non-empty string UUID. Got: {repr(chat_id)}"
         )
 
     valid_paces = {"slow", "average", "fast"}
@@ -1047,22 +953,31 @@ def run_qa_chain(
             f"'learning_pace' must be one of {valid_paces}. Got: {repr(learning_pace)}"
         )
 
-    convo_name = _sanitise_convo_name(convo_name)
     print(
         f"[qa_chain] Starting QA — student: '{student_id}' | "
-        f"topic: '{current_topic}' | convo: '{convo_name}' | pace: '{learning_pace}'"
+        f"topic: '{current_topic}' | chat: '{chat_id}' | pace: '{learning_pace}'"
     )
 
     accumulated_usage: dict = {}
 
-    # ── Step 1 — Load conversation history ────────────────────────────────────
+    # ── Step 1 — Load chat record (messages + STM) ───────────────────────────
 
-    history = _load_stm(student_id, convo_name)
+    chat_data = _load_chat(student_id, chat_id)
+    messages = chat_data["messages"]
+    stm_summary = chat_data["stm_summary"]
+    stm_turn_count = chat_data["stm_turn_count"]
 
-    # ── Step 2 — Load STM summary from disk
+    # ── Step 2 — Extract question from last human message ─────────────────────
 
-    stm_state = _load_stm(student_id, convo_name)
-    stm_summary = stm_state.get("summary", "")
+    question = _extract_last_human_message(messages)
+    if not question:
+        raise ValueError(
+            f"No human message found in chat '{chat_id}'. "
+            f"The router must append the student's message to chats.messages "
+            f"before calling run_qa_chain()."
+        )
+
+    print(f"[qa_chain] Question extracted: '{question[:80]}...'")
 
     if stm_summary:
         print(f"[qa_chain] STM context loaded ({len(stm_summary)} chars).")
@@ -1071,8 +986,7 @@ def run_qa_chain(
 
     # ── Step 3 — Query LTM for relevant memories ──────────────────────────────
 
-    ltm_store = _load_ltm_store(student_id)
-    ltm_context = _query_ltm(ltm_store, question, student_id)
+    ltm_context = _query_ltm(student_id, question)
 
     # ── Step 4 — Reformulate question ─────────────────────────────────────────
 
@@ -1126,21 +1040,23 @@ def run_qa_chain(
     answer = result.get("answer", "").strip()
     grounded = bool(result.get("grounded", False))
 
-    # ── Step 7 — Update summary and save ────────────────────────────────────
+    # ── Step 7 — Update STM summary + append assistant message + save ─────────
 
     updated_summary = _update_stm_summary(stm_summary, question, answer, llm)
-    _save_stm(
-        student_id,
-        convo_name,
-        {
-            "summary": updated_summary,
-            "turn_count": stm_state.get("turn_count", 0) + 1,
-        },
+
+    # Append the assistant's message to the messages array
+    messages.append({"role": "assistant", "content": answer})
+
+    _save_chat(
+        chat_id=chat_id,
+        messages=messages,
+        updated_summary=updated_summary,
+        updated_turn_count=stm_turn_count + 1,
     )
 
     # ── Step 8 — Update LTM (per-response, LangMem decides relevance) ─────────
 
-    ltm_usage = _update_ltm(ltm_store, llm, question, answer, student_id)
+    ltm_usage = _update_ltm(llm, question, answer, student_id)
 
     # ── Step 9 — Return ───────────────────────────────────────────────────────
 
@@ -1148,11 +1064,11 @@ def run_qa_chain(
 
     return _SyntheticResponse(
         content={
-            "answer": answer,
+            "answer":       answer,
             "source_pages": source_pages,
-            "convo_name": convo_name,
-            "grounded": grounded,
-            "ltm_usage": ltm_usage,  # router deducts this separately from token budget
+            "chat_id":      chat_id,
+            "grounded":     grounded,
+            "ltm_usage":    ltm_usage,  # router deducts this separately from token budget
         },
         usage_metadata=accumulated_usage,
     )
@@ -1167,48 +1083,48 @@ def view_ltm(student_id: str) -> str:
     """
     Returns all stored long-term memories for a student as a human-readable string.
 
-    No LLM call. No @token_guard.
+    Reads directly from ltm_memories table. No LLM call. No @token_guard.
 
     Args:
         student_id: Unique student identifier.
 
     Returns:
         Indexed string of all stored memories, one per line.
-        Returns a 'no memories' message if the store is empty or does not exist.
+        Returns a 'no memories' message if the table has no rows for this student.
 
     Raises:
-        ValueError:  If student_id is not a non-empty string.
-        RuntimeError: If the LTM store cannot be loaded.
+        ValueError:   If student_id is not a non-empty string.
+        RuntimeError: If the Supabase query fails.
 
     Example:
         >>> print(view_ltm("student_42"))
-        Long-Term Memories for student_42:
-        ──────────────────────────────────
-        1. Student confused O(n) with O(n²) when describing bubble sort (resolved in session 3).
+        Long-Term Memories:
+        ────────────────────────────────────────
+        1. Student confused O(n) with O(n²) when describing bubble sort.
         2. Student understands merge sort's divide-and-conquer structure well.
-        3. Student asked about quicksort pivot selection — showed curiosity about optimisation.
     """
     if not student_id or not isinstance(student_id, str):
         raise ValueError(
             f"'student_id' must be a non-empty string. Got: {repr(student_id)}"
         )
 
-    json_path = _ltm_path(student_id)
-
-    if not json_path.exists():
-        return "No long-term memories stored yet for student."
-
     try:
-        store = _load_ltm_store(student_id)
-        items = store.search(("ltm", student_id))
+        result = (
+            supabase.table("ltm_memories")
+            .select("value")
+            .eq("user_id", student_id)
+            .order("created_at")
+            .execute()
+        )
 
-        if not items:
+        memories = [row["value"] for row in (result.data or []) if row.get("value")]
+
+        if not memories:
             return "No long-term memories stored yet for student."
 
         lines = ["Long-Term Memories:", "─" * 40]
-        for i, item in enumerate(items):
-            content = item.value.get("content", str(item.value))
-            lines.append(f"{i + 1}. {content}")
+        for i, mem in enumerate(memories):
+            lines.append(f"{i + 1}. {mem}")
 
         return "\n".join(lines)
 

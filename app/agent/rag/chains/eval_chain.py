@@ -7,14 +7,31 @@ Grades a submitted quiz against rubric-style marking schemes, classifies
 section mastery using the weakest-link rule, generates personalised session
 feedback, and updates the learner profile.
 
+All IO is against Supabase — no local files.
+
+Read path:
+    quizzes       → resolves topic_id
+    quiz_questions → loads questions with student_answers pre-filled by router
+
+Write path:
+    quiz_questions  → score + explanation per question
+    student_topics  → weak_areas + strong_areas (upserted)
+    topic_scores    → new score row (comprehension or retention by quiz_phase)
+    revision_gates  → today's gate marked completed with session feedback
+
 Does NOT touch the vector store.
+
+⚠ Schema note:
+    quiz_questions has no `section` column. The chain defaults missing sections
+    to "" — all questions fall under one implicit section for weakest-link
+    classification. Add `section text` to quiz_questions to restore full
+    section-level granularity.
 """
 
 import json
 import time
 import logging
-from datetime import date
-from pathlib import Path
+from datetime import date, datetime
 from typing import Any
 
 from json_repair import repair_json
@@ -22,6 +39,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.output_parsers import JsonOutputParser
 from langchain_core.prompts import ChatPromptTemplate
 
+from app.database import supabase
 from app.services.token_service import token_guard
 
 logging.basicConfig(level=logging.INFO)
@@ -39,7 +57,6 @@ _RPM_BACKOFF_SECONDS = [15, 30, 60]
 _MAX_RATE_LIMIT_RETRIES = 3
 
 PASS_THRESHOLD = 0.7
-PROFILES_DIR = Path(__file__).parent.parent.parent.parent.parent / "data" / "profiles"
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -129,93 +146,284 @@ def _accumulate_tokens(base: dict, new: dict) -> dict:
     return result
 
 
-def _load_profile(student_id: str) -> dict:
+# ─────────────────────────────────────────────────────────────────────────────
+# SUPABASE READ / WRITE HELPERS
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+def _load_quiz_from_supabase(quiz_id: str) -> tuple[dict, str]:
     """
-    Loads a learner profile from disk.
+    Loads a quiz and its questions from Supabase.
+
+    Reconstructs the internal quiz dict format used throughout the chain.
+    Each question carries a `_db_id` field (the quiz_questions UUID) so
+    _update_questions_in_supabase can UPDATE the right rows after grading.
 
     Args:
-        student_id: Unique student identifier.
+        quiz_id: UUID of the quizzes row.
 
     Returns:
-        Parsed profile dict.
+        Tuple of (quiz_dict, topic_id_str).
+        quiz_dict keys: "questions" (list of question dicts).
+        topic_id_str:   UUID from quizzes.topic_id — used for profile updates.
 
     Raises:
-        FileNotFoundError: If no profile file exists for this student.
-        ValueError:        If the profile file contains invalid JSON.
+        ValueError:   If the quiz or its questions are not found.
+        RuntimeError: If the Supabase query fails.
 
     Example:
-        >>> profile = _load_profile("student_42")
-        >>> profile["student_id"]
-        "student_42"
+        quiz, topic_id = _load_quiz_from_supabase("3f2a1b4c-...")
+        quiz["questions"][0]["student_answer"]  # filled by router
     """
-    profile_path = PROFILES_DIR / f"{student_id}.json"
-
-    if not profile_path.exists():
-        raise FileNotFoundError(
-            f"Profile not found for student '{student_id}'. "
-            f"Expected path: {profile_path}"
+    try:
+        # ── Load quiz row ─────────────────────────────────────────────────────
+        quiz_row = (
+            supabase.table("quizzes")
+            .select("id, topic_id")
+            .eq("id", quiz_id)
+            .single()
+            .execute()
         )
 
-    try:
-        with open(profile_path, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except json.JSONDecodeError as e:
-        raise ValueError(
-            f"Profile file for student '{student_id}' contains invalid JSON. "
-            f"Parser error: {e}"
+        if not quiz_row.data:
+            raise ValueError(
+                f"Quiz '{quiz_id}' not found in quizzes table."
+            )
+
+        topic_id: str = quiz_row.data["topic_id"]
+
+        # ── Load questions ────────────────────────────────────────────────────
+        questions_result = (
+            supabase.table("quiz_questions")
+            .select("*")
+            .eq("quiz_id", quiz_id)
+            .execute()
+        )
+
+        if not questions_result.data:
+            raise ValueError(
+                f"No questions found for quiz '{quiz_id}' in quiz_questions table."
+            )
+
+        # Map DB rows → internal question dicts.
+        # _db_id carries the row UUID for targeted UPDATE after grading.
+        # section defaults to "" — see module docstring note.
+        questions = [
+            {
+                "_db_id":         row["id"],
+                "level":          row["level"],
+                "question":       row["question"],
+                "model_answer":   row["model_answer"],
+                "student_answer": row.get("student_answer") or "",
+                "score":          row.get("score"),
+                "explanation":    row.get("explanation"),
+                "source_pages":   row.get("source_pages", []),
+                "section":        row.get("section", ""),
+            }
+            for row in questions_result.data
+        ]
+
+        print(
+            f"[eval_chain] Quiz loaded from Supabase — "
+            f"{len(questions)} question(s)."
+        )
+        return {"questions": questions}, topic_id
+
+    except Exception as e:
+        raise RuntimeError(
+            f"Failed to load quiz '{quiz_id}' from Supabase. Error: {e}"
         ) from e
 
 
-def _save_profile(student_id: str, profile: dict) -> None:
+def _update_questions_in_supabase(questions: list[dict]) -> None:
     """
-    Writes an updated learner profile back to disk.
+    Writes score and explanation back to each quiz_questions row.
+
+    Uses the `_db_id` field populated by _load_quiz_from_supabase to
+    target the correct row. Called once after all questions are graded.
 
     Args:
-        student_id: Unique student identifier.
-        profile:    The mutated profile dict to persist.
+        questions: Graded question dicts (score and explanation populated).
 
     Raises:
-        OSError: If the file cannot be written.
-
-    Example:
-        >>> _save_profile("student_42", updated_profile)
-        [eval_chain] Profile saved for student 'student_42'.
+        RuntimeError: If any individual question update fails.
     """
-    profile_path = PROFILES_DIR / f"{student_id}.json"
+    for i, q in enumerate(questions):
+        try:
+            supabase.table("quiz_questions").update(
+                {
+                    "score":       q["score"],
+                    "explanation": q["explanation"],
+                }
+            ).eq("id", q["_db_id"]).execute()
+        except Exception as e:
+            raise RuntimeError(
+                f"Failed to update quiz_questions row for question index {i} "
+                f"(id: {q['_db_id']}). Error: {e}"
+            ) from e
 
-    try:
-        with open(profile_path, "w", encoding="utf-8") as f:
-            json.dump(profile, f, indent=4)
-        print(f"[eval_chain] Profile saved for student '{student_id}'.")
-    except OSError as e:
-        raise OSError(
-            f"Failed to write profile for student '{student_id}' "
-            f"to {profile_path}. OS error: {e}"
-        ) from e
+    print(f"[eval_chain] {len(questions)} question(s) updated in Supabase.")
 
 
-def _save_quiz(quiz_path: Path, quiz: dict) -> None:
+def _update_profile_in_supabase(
+    student_id: str,
+    topic_id: str,
+    new_weak_sections: set,
+    new_strong_sections: set,
+    quiz_phase: str,
+    total_score: float,
+    session_feedback: str,
+    today: str,
+) -> None:
     """
-    Writes the fully graded quiz dict back to its JSON file.
+    Writes all learner profile updates to Supabase after a quiz is graded.
+
+    Three writes:
+        1. student_topics — upsert weak_areas + strong_areas for this topic.
+        2. topic_scores   — insert a new score row routed by quiz_phase.
+        3. revision_gates — mark today's gate completed with feedback
+                            (only if a locked gate exists for today).
 
     Args:
-        quiz_path: Absolute or relative path to the quiz JSON file.
-        quiz:      The mutated quiz dict with scores and explanations filled.
+        student_id:          UUID of the student.
+        topic_id:            UUID of the topic (from quizzes row).
+        new_weak_sections:   Section names that failed weakest-link.
+        new_strong_sections: Section names that passed weakest-link.
+        quiz_phase:          "pre_test" | "post_test" | "revision"
+        total_score:         Sum of all question scores (float, max 10.0).
+        session_feedback:    Five-sentence feedback string from the LLM.
+        today:               ISO date string "YYYY-MM-DD".
 
     Raises:
-        OSError: If the file cannot be written.
-
-    Example:
-        >>> _save_quiz(Path("data/quizzes/student_42_sorting_algorithms_1234.json"), graded_quiz)
-        [eval_chain] Graded quiz saved to data/quizzes/student_42_sorting_algorithms_1234.json
+        RuntimeError: If any Supabase write fails.
     """
     try:
-        with open(quiz_path, "w", encoding="utf-8") as f:
-            json.dump(quiz, f, indent=4)
-        print(f"[eval_chain] Graded quiz saved to {quiz_path}")
-    except OSError as e:
-        raise OSError(
-            f"Failed to write graded quiz to {quiz_path}. OS error: {e}"
+        # ── 1 — Upsert student_topics ─────────────────────────────────────────
+        # UNIQUE(user_id, topic_id) makes this safe to upsert on conflict.
+        st_result = (
+            supabase.table("student_topics")
+            .upsert(
+                {
+                    "user_id":       student_id,
+                    "topic_id":      topic_id,
+                    "weak_areas":    list(new_weak_sections),
+                    "strong_areas":  list(new_strong_sections),
+                    "updated_at":    datetime.utcnow().isoformat(),
+                },
+                on_conflict="user_id,topic_id",
+            )
+            .execute()
+        )
+
+        if not st_result.data:
+            raise RuntimeError(
+                f"student_topics upsert returned no data for student '{student_id}', "
+                f"topic '{topic_id}'."
+            )
+
+        student_topic_id: str = st_result.data[0]["id"]
+        print(
+            f"[eval_chain] student_topics updated — "
+            f"strong: {new_strong_sections} | weak: {new_weak_sections}"
+        )
+
+        # ── 2 — Insert topic_scores ───────────────────────────────────────────
+        # Attempt numbers mirror the old profile schema exactly:
+        #   pre_test  → comprehension attempt 0
+        #   post_test → comprehension attempt 1  +  retention attempt 0
+        #   revision  → retention attempt = count of existing retention rows
+
+        if quiz_phase == "pre_test":
+            supabase.table("topic_scores").insert(
+                {
+                    "student_topic_id": student_topic_id,
+                    "score_type":       "comprehension",
+                    "attempt_number":   0,
+                    "score":            total_score,
+                    "date":             today,
+                }
+            ).execute()
+            print(f"[eval_chain] Pre-test score → comprehension (attempt 0).")
+
+        elif quiz_phase == "post_test":
+            supabase.table("topic_scores").insert(
+                [
+                    {
+                        "student_topic_id": student_topic_id,
+                        "score_type":       "comprehension",
+                        "attempt_number":   1,
+                        "score":            total_score,
+                        "date":             today,
+                    },
+                    {
+                        "student_topic_id": student_topic_id,
+                        "score_type":       "retention",
+                        "attempt_number":   0,
+                        "score":            total_score,
+                        "date":             today,
+                    },
+                ]
+            ).execute()
+            print(
+                f"[eval_chain] Post-test score → "
+                f"comprehension (attempt 1) + retention (attempt 0)."
+            )
+
+        elif quiz_phase == "revision":
+            # Count existing retention rows to determine next attempt number.
+            count_result = (
+                supabase.table("topic_scores")
+                .select("id", count="exact")
+                .eq("student_topic_id", student_topic_id)
+                .eq("score_type", "retention")
+                .execute()
+            )
+            retention_attempt = count_result.count or 0
+
+            supabase.table("topic_scores").insert(
+                {
+                    "student_topic_id": student_topic_id,
+                    "score_type":       "retention",
+                    "attempt_number":   retention_attempt,
+                    "score":            total_score,
+                    "date":             today,
+                }
+            ).execute()
+            print(
+                f"[eval_chain] Revision score → "
+                f"retention (attempt {retention_attempt})."
+            )
+
+        # ── 3 — Mark revision gate completed (non-fatal if no gate today) ─────
+        gate_result = (
+            supabase.table("revision_gates")
+            .select("id")
+            .eq("student_topic_id", student_topic_id)
+            .eq("scheduled_date", today)
+            .eq("status", "locked")
+            .maybe_single()
+            .execute()
+        )
+
+        if gate_result.data:
+            supabase.table("revision_gates").update(
+                {
+                    "status":   "completed",
+                    "feedback": session_feedback,
+                }
+            ).eq("id", gate_result.data["id"]).execute()
+            print(
+                f"[eval_chain] Revision gate for {today} marked completed."
+            )
+        else:
+            print(
+                f"[eval_chain] No locked revision gate found for {today} — skipping."
+            )
+
+    except Exception as e:
+        raise RuntimeError(
+            f"Profile update in Supabase failed for student '{student_id}'. "
+            f"Error: {e}"
         ) from e
 
 
@@ -350,17 +558,6 @@ def _grade_question(
     Raises:
         RateLimitExhaustedError: If RPM retries are exhausted or RPD quota is hit.
         RuntimeError:            If the response cannot be parsed after all inner retries.
-
-    Example:
-        >>> result, usage = _grade_question(
-        ...     question="What is O(n log n) complexity?",
-        ...     model_answer="O(n log n) — award mark for correct complexity; \
-accept 'n log n' without Big-O notation.",
-        ...     student_answer="The time complexity is n log n.",
-        ...     llm=llm,
-        ... )
-        >>> result
-        {"score": 1.0, "explanation": "Correct — you identified n log n complexity accurately."}
     """
     parser = JsonOutputParser()
     chain = _GRADING_PROMPT | llm
@@ -380,7 +577,6 @@ accept 'n log n' without Big-O notation.",
                         "student_answer": student_answer,
                     }
                 )
-                # print(f"[DEBUG] usage_metadata raw: {raw_response.usage_metadata}")
                 usage_metadata = raw_response.usage_metadata or {}
 
                 # Primary parse attempt
@@ -493,24 +689,6 @@ def _generate_session_feedback(
     Raises:
         RateLimitExhaustedError: If RPM retries are exhausted or RPD quota is hit.
         RuntimeError:            If response cannot be parsed after all inner retries.
-
-    Example:
-        >>> feedback, usage = _generate_session_feedback(
-        ...     topic="Sorting Algorithms",
-        ...     total_score=6.5,
-        ...     new_strong_sections={"Merge Sort Mechanics"},
-        ...     new_weak_sections={"Algorithm Analysis", "Complexity Theory"},
-        ...     llm=llm,
-        ... )
-        >>> feedback
-        "You scored 6.5 out of 10, reflecting a developing but incomplete grasp of \
-Sorting Algorithms. Your understanding of Merge Sort Mechanics stood out as a genuine \
-strength, showing you have a solid foundation in that area. Algorithm Analysis and \
-Complexity Theory are where you lost most marks and need focused attention before your \
-next session. To close those gaps quickly, go back to your notes and trace through \
-algorithm steps manually, focusing on how to express time complexity in Big-O notation. \
-You are clearly building momentum — sharpening your analytical skills here will bring \
-the rest of your understanding together."
     """
     parser = JsonOutputParser()
     chain = _FEEDBACK_PROMPT | llm
@@ -630,7 +808,7 @@ def run_eval_chain(
     student_id: str,
     topic: str,
     quiz_phase: str,
-    quiz_path: str | Path,
+    quiz_id: str,
     llm: BaseChatModel,
     simulated_date: str = None,
 ) -> Any:
@@ -639,24 +817,27 @@ def run_eval_chain(
     the fully annotated quiz dict.
 
     Implements the full seven-step eval algorithm:
-        Step 1 — Grade each question individually via LLM (score + explanation).
-        Step 2 — Compute total_score as sum of all question scores (max 10.0).
-        Step 3 — Classify sections into weak/strong using PASS_THRESHOLD = 0.7.
-        Step 4 — Apply weakest-link rule (weak sections cannot be strong).
-        Step 5 — Generate five-sentence session feedback via single LLM call.
-        Step 6 — Update learner profile:
-                     a. Overwrite weak_areas / strong_areas for the topic.
-                     b. Route score into comprehension/retention by quiz_phase.
-                     c. Mark today's revision_dates entry as completed.
-        Step 7 — Save profile and return _SyntheticResponse.
+        Step 1 — Load quiz and questions from Supabase.
+        Step 2 — Grade each question individually via LLM (score + explanation).
+        Step 3 — Compute total_score as sum of all question scores (max 10.0).
+        Step 4 — Classify sections into weak/strong using PASS_THRESHOLD = 0.7.
+        Step 5 — Apply weakest-link rule (weak sections cannot be strong).
+        Step 6 — Generate five-sentence session feedback via single LLM call.
+        Step 7 — Write all results to Supabase:
+                     a. quiz_questions  — score + explanation per question.
+                     b. student_topics  — weak_areas + strong_areas (upserted).
+                     c. topic_scores    — new score row routed by quiz_phase.
+                     d. revision_gates  — today's gate completed (if exists).
 
     Args:
-        student_id: Unique student identifier.
-        topic:      The topic the quiz covers.
-        quiz_phase: "pre_test" | "post_test" | "revision"
-        quiz_path:  path leading to full quiz dict with student_answer filled on every question.
-        llm:        Language model instance.
-        simulated_date: The date I plan to do an eval for
+        student_id:     Unique student identifier.
+        topic:          The topic the quiz covers.
+        quiz_phase:     "pre_test" | "post_test" | "revision"
+        quiz_id:        UUID of the quizzes row. Student answers must already
+                        be populated in quiz_questions by the router before
+                        this chain is called.
+        llm:            Language model instance.
+        simulated_date: Optional ISO date string "YYYY-MM-DD" for testing.
 
     Returns:
         _SyntheticResponse:
@@ -665,26 +846,8 @@ def run_eval_chain(
 
     Raises:
         ValueError:              On invalid inputs or missing required quiz keys.
-        FileNotFoundError:       If the learner profile does not exist on disk.
         RateLimitExhaustedError: If the LLM rate limit cannot be recovered from.
-        RuntimeError:            On unexpected LLM or parsing failures.
-
-    Example:
-        >>> response = run_eval_chain(
-        ...     student_id="student_42",
-        ...     topic="Sorting Algorithms",
-        ...     quiz_phase="post_test",
-        ...     quiz=submitted_quiz_dict,
-        ...     llm=llm,
-        ... )
-        >>> response.content["questions"][0]["score"]
-        0.8
-        >>> response.content["feedback"]
-        "..."
-        >>> response.content["questions"][0]["explanation"]
-        "Correct — you identified merge sort's divide-and-conquer structure accurately."
-        >>> response.usage_metadata
-        {"input_tokens": 4320, "output_tokens": 910}
+        RuntimeError:            On unexpected LLM, parsing, or Supabase failures.
     """
 
     # ── Input validation ──────────────────────────────────────────────────────
@@ -703,43 +866,22 @@ def run_eval_chain(
             f"'quiz_phase' must be one of {valid_phases}. Got: {repr(quiz_phase)}"
         )
 
-    quiz_path = Path(quiz_path)
-
-    if not quiz_path.exists():
-        raise FileNotFoundError(
-            f"Quiz file not found at '{quiz_path}'. "
-            f"Expected a valid path to a saved quiz JSON."
+    if not quiz_id or not isinstance(quiz_id, str):
+        raise ValueError(
+            f"'quiz_id' must be a non-empty string UUID. Got: {repr(quiz_id)}"
         )
 
-    if quiz_path.suffix != ".json":
-        raise ValueError(
-            f"'quiz_path' must point to a .json file. Got: '{quiz_path.suffix}'"
-        )
+    # ── Step 1 — Load quiz from Supabase ──────────────────────────────────────
 
-    # ── Load quiz from path (replaces the quiz dict parameter) ────────────
-
-    try:
-        with open(quiz_path, "r", encoding="utf-8") as f:
-            quiz = json.load(f)
-        print(f"[eval_chain] Quiz loaded from {quiz_path}")
-    except json.JSONDecodeError as e:
-        raise ValueError(
-            f"Quiz file at '{quiz_path}' contains invalid JSON. Parser error: {e}"
-        ) from e
-
-    if not isinstance(quiz, dict) or "questions" not in quiz:
-        raise ValueError(
-            f"'quiz' must be a dict containing a 'questions' key. "
-            f"Got type: {type(quiz).__name__}"
-        )
-
+    quiz, topic_id = _load_quiz_from_supabase(quiz_id)
     questions = quiz["questions"]
+
     if not isinstance(questions, list) or len(questions) == 0:
         raise ValueError(
-            f"'quiz[\"questions\"]' must be a non-empty list. Got: {repr(questions)}"
+            f"quiz['questions'] must be a non-empty list. Got: {repr(questions)}"
         )
 
-    required_keys = ("question", "model_answer", "student_answer", "section")
+    required_keys = ("question", "model_answer", "student_answer")
     for i, q in enumerate(questions):
         for key in required_keys:
             if key not in q:
@@ -754,7 +896,7 @@ def run_eval_chain(
         f"questions: {len(questions)}"
     )
 
-    # ── Step 1 — Grade each question ──────────────────────────────────────────
+    # ── Step 2 — Grade each question ──────────────────────────────────────────
 
     accumulated_usage: dict = {}
 
@@ -779,18 +921,18 @@ def run_eval_chain(
 
     print(f"[eval_chain] All {len(questions)} questions graded.")
 
-    # ── Step 2 — Compute total score ──────────────────────────────────────────
+    # ── Step 3 — Compute total score ──────────────────────────────────────────
 
     total_score = round(sum(q["score"] for q in questions), 2)
     print(f"[eval_chain] Total score: {total_score} / {len(questions)}")
 
-    # ── Step 3 — Classify sections ────────────────────────────────────────────
+    # ── Step 4 — Classify sections ────────────────────────────────────────────
 
     new_weak_sections: set = set()
     new_strong_sections: set = set()
 
     for q in questions:
-        section = q["section"]
+        section = q.get("section", "")
         if q["score"] < PASS_THRESHOLD:
             new_weak_sections.add(section)
         else:
@@ -800,7 +942,7 @@ def run_eval_chain(
         f"[eval_chain] Pre-resolution — strong: {new_strong_sections} | weak: {new_weak_sections}"
     )
 
-    # ── Step 4 — Weakest-link rule ────────────────────────────────────────────
+    # ── Step 5 — Weakest-link rule ────────────────────────────────────────────
 
     # One failed question in a section disqualifies it from being marked strong
     new_strong_sections = new_strong_sections - new_weak_sections
@@ -809,7 +951,7 @@ def run_eval_chain(
         f"[eval_chain] Post-resolution — strong: {new_strong_sections} | weak: {new_weak_sections}"
     )
 
-    # ── Step 5 — Generate session feedback ────────────────────────────────────
+    # ── Step 6 — Generate session feedback ────────────────────────────────────
 
     if USE_GEMINI:
         time.sleep(_REQUEST_DELAY_SECONDS)
@@ -821,86 +963,27 @@ def run_eval_chain(
         new_weak_sections=new_weak_sections,
         llm=llm,
     )
-    # Store feedback as part of the response object
     quiz["feedback"] = session_feedback
     accumulated_usage = _accumulate_tokens(accumulated_usage, feedback_usage)
 
-    # ── Step 6 — Update learner profile ──────────────────────────────────────
+    # ── Step 7 — Write results to Supabase ───────────────────────────────────
 
-    profile = _load_profile(student_id)
-    today = date.today().isoformat()  # "YYYY-MM-DD"
+    today = simulated_date if simulated_date else date.today().isoformat()
 
-    if simulated_date:
-        today = simulated_date
+    # 7a — Update quiz_questions (score + explanation per row)
+    _update_questions_in_supabase(questions)
 
-    # 6a — Overwrite section classifications for this topic
-    if topic not in profile.get("topics", {}):
-        profile.setdefault("topics", {})[topic] = {
-            "weak_areas": [],
-            "strong_areas": [],
-        }
-
-    profile["topics"][topic]["weak_areas"] = list(new_weak_sections)
-    profile["topics"][topic]["strong_areas"] = list(new_strong_sections)
-
-    print(f"[eval_chain] Section classifications updated for topic '{topic}'.")
-
-    # 6b — Route score into comprehension / retention arrays by quiz_phase
-    if quiz_phase == "pre_test":
-        profile["scores"]["comprehension"].append(
-            {
-                "attempt": 0,
-                "score": total_score,
-                "date": today,
-            }
-        )
-        print(f"[eval_chain] Pre-test score → comprehension (attempt 0).")
-
-    elif quiz_phase == "post_test":
-        profile["scores"]["comprehension"].append(
-            {
-                "attempt": 1,
-                "score": total_score,
-                "date": today,
-            }
-        )
-        profile["scores"]["retention"].append(
-            {
-                "attempt": 0,
-                "score": total_score,
-                "date": today,
-            }
-        )
-        print(
-            f"[eval_chain] Post-test score → comprehension (attempt 1) "
-            f"and retention (attempt 0)."
-        )
-
-    elif quiz_phase == "revision":
-        retention_attempt = len(profile["scores"]["retention"])
-        profile["scores"]["retention"].append(
-            {
-                "attempt": retention_attempt,
-                "score": total_score,
-                "date": today,
-            }
-        )
-        print(f"[eval_chain] Revision score → retention (attempt {retention_attempt}).")
-
-    # 6c — Mark today's revision_dates entry as completed with feedback
-    revision_dates_for_topic = profile.get("revision_dates", {}).get(topic, [])
-
-    for entry in revision_dates_for_topic:
-        if entry.get("date") == today:
-            entry["feedback"] = session_feedback
-            entry["status"] = "completed"
-            print(f"[eval_chain] Revision date entry for {today} marked completed.")
-            break
-
-    # ── Step 7 — Save quiz, save profile, and return ──────────────────────
-
-    _save_quiz(quiz_path, quiz)  # ← save graded quiz back to its file
-    # _save_profile(student_id, profile)
+    # 7b-d — Update student_topics, topic_scores, revision_gates
+    _update_profile_in_supabase(
+        student_id=student_id,
+        topic_id=topic_id,
+        new_weak_sections=new_weak_sections,
+        new_strong_sections=new_strong_sections,
+        quiz_phase=quiz_phase,
+        total_score=total_score,
+        session_feedback=session_feedback,
+        today=today,
+    )
 
     print(f"[eval_chain] Eval chain complete for student '{student_id}'.")
 

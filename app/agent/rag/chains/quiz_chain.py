@@ -14,11 +14,9 @@ in the retrieved material. student_answer, score, and explanation are
 scaffolded as null — they are filled by the router (student submission) and
 eval_chain (grading) respectively.
 
-After generation, the quiz is saved to:
-    data/quizzes/{student_id}_{topic_slug}_{timestamp}.json
-
-This mirrors the notes_chain pattern where notes are saved to data/notes/.
-For production, disk persistence is swapped for Supabase — chain unchanged.
+After generation, the quiz and its questions are persisted directly to
+Supabase (quizzes + quiz_questions tables). No local files are written.
+The router reads questions from the DB.
 
 Rate-limit architecture mirrors notes_chain.py and qa_chain.py:
     USE_GEMINI = False  →  local Ollama, no delays, outer retry loop inactive
@@ -28,21 +26,19 @@ Rate-limit architecture mirrors notes_chain.py and qa_chain.py:
 import json
 import time
 import logging
-import re
 
-from datetime import datetime
-from pathlib import Path
 from typing import Any, List, Dict
 from app.agent.rag.prompts import QUIZ_PROMPT
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.documents import Document
 from langchain_core.output_parsers import JsonOutputParser
-from langchain_community.vectorstores import Chroma
 from json_repair import repair_json
 
+from app.database import supabase
 from app.services.token_service import token_guard
 from app.agent.rag.retrieval.retriever import get_topic_chunks, get_semantic_chunks
+from app.agent.rag.ingestion.vector_store import SupabaseStore, fetch_section_documents
 
 logging.basicConfig(level=logging.INFO)
 
@@ -52,30 +48,25 @@ logging.basicConfig(level=logging.INFO)
 
 USE_GEMINI: bool = False
 
-_REQUEST_DELAY_SECONDS  = 5
-_RPM_BACKOFF_SECONDS    = [15, 30, 60]
+_REQUEST_DELAY_SECONDS = 5
+_RPM_BACKOFF_SECONDS = [15, 30, 60]
 _MAX_RATE_LIMIT_RETRIES = 3
-_MAX_QUIZ_RETRIES       = 3
+_MAX_QUIZ_RETRIES = 3
 
 # ─────────────────────────────────────────────────────────────────────────────
 # ASSESSMENT CONSTANTS
 # ─────────────────────────────────────────────────────────────────────────────
 
-_TOTAL_QUESTIONS  = 10
-_SURFACE_COUNT    = 3
+_TOTAL_QUESTIONS = 10
+_SURFACE_COUNT = 3
 _CONCEPTUAL_COUNT = 4
-_DEEP_COUNT       = 3
-
-# ─────────────────────────────────────────────────────────────────────────────
-# STORAGE
-# ─────────────────────────────────────────────────────────────────────────────
-
-_QUIZZES_DIR = Path(__file__).parent.parent.parent.parent.parent / "data" / "quizzes"
+_DEEP_COUNT = 3
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 # CUSTOM EXCEPTIONS
 # ─────────────────────────────────────────────────────────────────────────────
+
 
 class RateLimitExhaustedError(RuntimeError):
     """
@@ -91,9 +82,7 @@ class RateLimitExhaustedError(RuntimeError):
 
     def __init__(self, kind: str, message: str):
         if kind not in ("rpm", "rpd"):
-            raise ValueError(
-                f"Invalid kind '{kind}'. Must be 'rpm' or 'rpd'."
-            )
+            raise ValueError(f"Invalid kind '{kind}'. Must be 'rpm' or 'rpd'.")
         self.kind = kind
         super().__init__(message)
 
@@ -101,6 +90,7 @@ class RateLimitExhaustedError(RuntimeError):
 # ─────────────────────────────────────────────────────────────────────────────
 # HELPERS
 # ─────────────────────────────────────────────────────────────────────────────
+
 
 def _classify_rate_error(e: Exception) -> str:
     """
@@ -134,43 +124,19 @@ def _classify_rate_error(e: Exception) -> str:
     return "other"
 
 
-def _slugify(text: str) -> str:
-    """
-    Converts a topic string into a filesystem-safe slug.
-
-    Lowercases the string, replaces spaces and non-alphanumeric characters
-    with underscores, and collapses consecutive underscores.
-
-    Args:
-        text (str): Raw topic string, e.g. "Sorting Algorithms".
-
-    Returns:
-        str: Slug string, e.g. "sorting_algorithms".
-
-    Example:
-        >>> _slugify("Newton's Laws of Motion!")
-        "newtons_laws_of_motion"
-    """
-    text = text.lower().strip()
-    text = re.sub(r"[^\w\s]", "", text)   # remove punctuation
-    text = re.sub(r"\s+", "_", text)      # spaces → underscores
-    text = re.sub(r"_+", "_", text)       # collapse consecutive underscores
-    return text
-
-
 def _format_chunks(chunks: List[Document]) -> str:
     """
     Formats retrieved chunks into a numbered context block for prompt injection.
 
-    Handles both broad retrieval (documents grouped by section in a dictionary) 
-    and adaptive retrieval (a flat list of targeted documents). Each chunk is 
-    prefixed with a continuous, sequential index regardless of the input structure. 
-    Page metadata is not injected here — source_pages are extracted separately 
+    Handles both broad retrieval (documents grouped by section in a dictionary)
+    and adaptive retrieval (a flat list of targeted documents). Each chunk is
+    prefixed with a continuous, sequential index regardless of the input structure.
+    Page metadata is not injected here — source_pages are extracted separately
     from metadata during the post-processing step.
 
     Args:
-        chunks (List[Document] | Dict[str, List[Document]]): 
-            The retrieved text chunks. 
+        chunks (List[Document] | Dict[str, List[Document]]):
+            The retrieved text chunks.
             - Dict: Broad retrieval mapped as {section_title: [Documents]}.
             - List: Adaptive retrieval containing a flat sequence of Documents.
 
@@ -178,12 +144,12 @@ def _format_chunks(chunks: List[Document]) -> str:
         str: Formatted string block combining all chunk content, ready for prompt injection.
 
     Example:
-        Input (List): 
+        Input (List):
             [Document(page_content="ATP is...", metadata={"page": 4})]
-        Input (Dict): 
+        Input (Dict):
             {"Cell Energy": [Document(page_content="ATP is...", metadata={"page": 4})]}
-            
-        Output (for both): 
+
+        Output (for both):
             "[1] ATP is..."
     """
     if not chunks:
@@ -191,7 +157,7 @@ def _format_chunks(chunks: List[Document]) -> str:
 
     lines = []
     i = 1
-    
+
     # .items() lets you access both the section title and the list of documents
     # Branch 1: Broad Retrieval (Dictionary)
     if isinstance(chunks, dict):
@@ -199,7 +165,7 @@ def _format_chunks(chunks: List[Document]) -> str:
             for doc in doc_list:
                 lines.append(f"[{i}] {doc.page_content.strip()}")
                 i += 1
-                
+
     # Branch 2: Adaptive Retrieval (List)
     elif isinstance(chunks, list):
         for doc in chunks:
@@ -210,24 +176,24 @@ def _format_chunks(chunks: List[Document]) -> str:
 
 
 def _get_weak_area_chunks(
-    store:      Chroma,
-    course:     str,
-    topic:      str,
+    store: SupabaseStore,
+    course: str,
+    topic: str,
     weak_areas: list[str],
 ) -> list:
     """
-    Fetches chunks from Chroma filtered by specific weak sections.
+    Fetches chunks from Supabase filtered by specific weak sections.
 
     Used when the student has prior quiz history and the adaptive system
     targets only their weak areas rather than the full topic. Each section
     in weak_areas is queried independently and results are combined.
 
     Args:
-        store      (Chroma):     Initialised Chroma vector store.
-        course     (str):        Course name — used as metadata filter.
-        topic      (str):        Topic name — used as metadata filter.
-        weak_areas (list[str]):  Section names from the learner profile
-                                 e.g. ["Algorithm Analysis", "Sorting Methods"]
+        store      (SupabaseStore): Initialised student-scoped Supabase store.
+        course     (str):           Course name — used as metadata filter.
+        topic      (str):           Topic name — used as metadata filter.
+        weak_areas (list[str]):     Section names from the learner profile
+                                    e.g. ["Algorithm Analysis", "Sorting Methods"]
 
     Returns:
         list: Combined list of LangChain Document objects across all sections.
@@ -244,20 +210,14 @@ def _get_weak_area_chunks(
 
     for section in weak_areas:
         try:
-            results = store.similarity_search(
-                query  = topic,   # broad signal — metadata filter does the work
-                k      = 20,
-                filter = {
-                    "$and": [
-                        {"course":  {"$eq": course}},
-                        {"topic":   {"$eq": topic}},
-                        {"section": {"$eq": section}},
-                    ]
-                },
+            results = fetch_section_documents(
+                store=store,
+                course=course,
+                topic=topic,
+                section=section,
+                k=20,
             )
-            print(
-                f"[quiz_chain] Section '{section}': {len(results)} chunk(s) fetched."
-            )
+            print(f"[quiz_chain] Section '{section}': {len(results)} chunk(s) fetched.")
             all_chunks.extend(results)
 
         except Exception as e:
@@ -268,12 +228,15 @@ def _get_weak_area_chunks(
 
     return all_chunks
 
-def _extract_source_pages(chunks: List[Document] | Dict[str, List[Document]]) -> list[int]:
+
+def _extract_source_pages(
+    chunks: List[Document] | Dict[str, List[Document]],
+) -> list[int]:
     """
     Extracts unique page numbers from chunk metadata.
 
-    LLM-generated source_pages are not trusted. This function overrides 
-    them with ground-truth metadata values. Handles both Dictionary 
+    LLM-generated source_pages are not trusted. This function overrides
+    them with ground-truth metadata values. Handles both Dictionary
     (broad retrieval) and List (adaptive/semantic retrieval) structures.
 
     Args:
@@ -282,9 +245,9 @@ def _extract_source_pages(chunks: List[Document] | Dict[str, List[Document]]) ->
     Returns:
         list[int]: Deduplicated and sorted page numbers.
     """
-    seen  = set()
+    seen = set()
     pages = []
-    
+
     # Branch 1: Dictionary structure (Broad Retrieval)
     if isinstance(chunks, dict):
         for doc_list in chunks.values():
@@ -293,7 +256,7 @@ def _extract_source_pages(chunks: List[Document] | Dict[str, List[Document]]) ->
                 if page is not None and page not in seen:
                     seen.add(page)
                     pages.append(int(page))
-                    
+
     # Branch 2: Flat list structure (Adaptive / Semantic Search)
     elif isinstance(chunks, list):
         for doc in chunks:
@@ -301,8 +264,9 @@ def _extract_source_pages(chunks: List[Document] | Dict[str, List[Document]]) ->
             if page is not None and page not in seen:
                 seen.add(page)
                 pages.append(int(page))
-                
+
     return sorted(pages)
+
 
 def _validate_and_repair_quiz(raw: Any) -> dict:
     """
@@ -331,7 +295,7 @@ def _validate_and_repair_quiz(raw: Any) -> dict:
         )
 
     questions = raw["questions"]
-    total     = len(questions)
+    total = len(questions)
 
     if total != _TOTAL_QUESTIONS:
         print(
@@ -339,11 +303,11 @@ def _validate_and_repair_quiz(raw: Any) -> dict:
             f"got {total}. Proceeding with {total}."
         )
 
-    counts   = {"surface": 0, "conceptual": 0, "deep": 0}
+    counts = {"surface": 0, "conceptual": 0, "deep": 0}
     expected = {
-        "surface":    _SURFACE_COUNT,
+        "surface": _SURFACE_COUNT,
         "conceptual": _CONCEPTUAL_COUNT,
-        "deep":       _DEEP_COUNT,
+        "deep": _DEEP_COUNT,
     }
 
     for q in questions:
@@ -363,9 +327,9 @@ def _validate_and_repair_quiz(raw: Any) -> dict:
 
 def _map_sources_to_questions(
     questions: list[dict],
-    store:     Chroma,
-    course:    str,
-    topic:     str,
+    store: SupabaseStore,
+    course: str,
+    topic: str,
 ) -> list[dict]:
     """
     Maps precise source attribution to each question via per-question semantic search.
@@ -390,10 +354,10 @@ def _map_sources_to_questions(
                   if not present rather than injecting null.
 
     Args:
-        questions (list[dict]): Questions list from _validate_and_repair_quiz.
-        store     (Chroma):     Initialised Chroma vector store.
-        course    (str):        Course name — passed to retriever for filtering.
-        topic     (str):        Topic name — passed to retriever for filtering.
+        questions (list[dict]):    Questions list from _validate_and_repair_quiz.
+        store     (SupabaseStore): Initialised student-scoped Supabase store.
+        course    (str):           Course name — passed to retriever for filtering.
+        topic     (str):           Topic name — passed to retriever for filtering.
 
     Returns:
         list[dict]: Same questions list with source_pages, section (where
@@ -423,7 +387,14 @@ def _map_sources_to_questions(
         query = f"{q.get('question', '')} {q.get('model_answer', '')}".strip()
 
         try:
-            chunks = get_semantic_chunks(query=query, store=store, top_k=3, score_threshold=0.4, course=course, topic=topic)
+            chunks = get_semantic_chunks(
+                query=query,
+                store=store,
+                top_k=3,
+                score_threshold=0.4,
+                course=course,
+                topic=topic,
+            )
         except Exception as e:
             print(
                 f"[quiz_chain] WARNING: Source mapping failed for question {i + 1}: {e}. "
@@ -433,7 +404,7 @@ def _map_sources_to_questions(
 
         # Extract and sort page numbers across all returned chunks
         seen_pages = set()
-        pages      = []
+        pages = []
         for chunk in chunks:
             page = chunk.metadata.get("page_number")
             if page is not None and page not in seen_pages:
@@ -452,8 +423,8 @@ def _map_sources_to_questions(
 
         # Scaffold submission and grading fields
         q["student_answer"] = None
-        q["score"]          = None
-        q["explanation"]    = None
+        q["score"] = None
+        q["explanation"] = None
 
         print(
             f"[quiz_chain] Q{i + 1} mapped — "
@@ -464,53 +435,111 @@ def _map_sources_to_questions(
     return questions
 
 
-def _save_quiz(
-    quiz:       dict,
+def _save_quiz_to_supabase(
+    quiz: dict,
     student_id: str,
-    topic:      str,
-) -> Path:
+    topic: str,
+) -> str:
     """
-    Saves the generated quiz to disk under data/quizzes/.
+    Persists the generated quiz directly to Supabase.
 
-    File naming convention:
-        {student_id}_{topic_slug}_{YYYYMMDD_HHMMSS}.json
+    Two-step write:
+        1. Insert a row into `quizzes` (user_id + topic_id) → captures quiz_id.
+        2. Batch-insert all questions into `quiz_questions` FK'd to that quiz_id.
 
-    Creates the quizzes directory if it does not exist. Mirrors the pattern
-    used by notes_chain for saving to data/notes/.
+    topic is resolved to topic_id via a topics table lookup scoped to student_id.
 
     Args:
-        quiz       (dict): Processed quiz dict with all questions.
-        student_id (str):  Student identifier for namespacing.
-        topic      (str):  Topic string — slugified for the filename.
+        quiz:       Processed quiz dict with all questions.
+        student_id: Used for user_id scoping and topic lookup.
+        topic:      Topic title string — resolved to topic_id internally.
 
     Returns:
-        Path: Absolute path of the saved file.
+        str: The UUID of the newly created quizzes row.
 
     Raises:
-        IOError: If the file cannot be written.
+        RuntimeError: If the topic lookup, quiz insert, or questions insert fails.
 
     Example:
-        path = _save_quiz(quiz_dict, "student_42", "Sorting Algorithms")
-        # path → data/quizzes/student_42_sorting_algorithms_20250503_142301.json
+        quiz_id = _save_quiz_to_supabase(quiz_dict, "student_42", "Sorting Algorithms")
+        # quiz_id → "3f2a1b4c-..."
     """
     try:
-        _QUIZZES_DIR.mkdir(parents=True, exist_ok=True)
+        # ── Resolve topic title → topic_id ────────────────────────────────────
+        topic_result = (
+            supabase.table("topics")
+            .select("id")
+            .eq("user_id", student_id)
+            .eq("title", topic)
+            .single()
+            .execute()
+        )
 
-        topic_slug = _slugify(topic)
-        timestamp  = datetime.now().strftime("%Y%m%d_%H%M%S")
-        filename   = f"{student_id}_{topic_slug}_{timestamp}.json"
-        filepath   = _QUIZZES_DIR / filename
+        if not topic_result.data:
+            raise RuntimeError(
+                f"Topic '{topic}' not found in topics table for student '{student_id}'. "
+                f"Ensure the topic exists before generating a quiz."
+            )
 
-        with open(filepath, "w", encoding="utf-8") as f:
-            json.dump(quiz, f, indent=2, ensure_ascii=False)
+        topic_id: str = topic_result.data["id"]
 
-        print(f"[quiz_chain] Quiz saved to: {filepath}")
-        return filepath
+        # ── Insert quizzes row ─────────────────────────────────────────────────
+        quiz_result = (
+            supabase.table("quizzes")
+            .insert({"user_id": student_id, "topic_id": topic_id})
+            .execute()
+        )
+
+        if not quiz_result.data:
+            raise RuntimeError(
+                f"Failed to create quizzes row for student '{student_id}', "
+                f"topic '{topic}'. Insert returned no data."
+            )
+
+        quiz_id: str = quiz_result.data[0]["id"]
+        print(f"[quiz_chain] → Quizzes row created: {quiz_id}")
+
+        # ── Batch-insert quiz_questions ────────────────────────────────────────
+        # section is carried in the question dict (set by _map_sources_to_questions)
+        # but quiz_questions has no section column in the current schema.
+        # It is intentionally excluded from the insert here.
+        # Add `section text` to quiz_questions to persist it and enable
+        # full section-level granularity in eval_chain's weakest-link logic.
+        rows = [
+            {
+                "quiz_id":        quiz_id,
+                "level":          q["level"],
+                "question":       q["question"],
+                "model_answer":   q["model_answer"],
+                "student_answer": None,
+                "score":          None,
+                "explanation":    None,
+                "source_pages":   q.get("source_pages", []),
+            }
+            for q in quiz["questions"]
+        ]
+
+        questions_result = (
+            supabase.table("quiz_questions")
+            .insert(rows)
+            .execute()
+        )
+
+        if not questions_result.data:
+            raise RuntimeError(
+                f"Failed to insert quiz_questions for quiz '{quiz_id}'. "
+                f"Insert returned no data."
+            )
+
+        print(
+            f"[quiz_chain] → {len(rows)} question(s) inserted for quiz '{quiz_id}'."
+        )
+        return quiz_id
 
     except Exception as e:
-        raise IOError(
-            f"Failed to save quiz for student '{student_id}', "
-            f"topic '{topic}': {e}"
+        raise RuntimeError(
+            f"Supabase quiz save failed for student '{student_id}', "
+            f"topic '{topic}'. Error: {e}"
         ) from e
 
 
@@ -524,30 +553,31 @@ class _SyntheticResponse:
     Attributes:
         content        (dict): Processed quiz dict with all questions.
         usage_metadata (dict): Token usage from the LLM call.
-        saved_path     (Path): Path where the quiz JSON was saved to disk.
+        quiz_id        (str):  UUID of the newly created quizzes row in Supabase.
 
     Example:
         response = _SyntheticResponse(
             content        = {"questions": [...]},
             usage_metadata = {"input_tokens": 800, "output_tokens": 400},
-            saved_path     = Path("data/quizzes/student_42_sorting_20250503.json"),
+            quiz_id        = "3f2a1b4c-...",
         )
     """
 
-    def __init__(self, content: dict, usage_metadata: dict, saved_path: Path):
-        self.content        = content
+    def __init__(self, content: dict, usage_metadata: dict, quiz_id: str):
+        self.content = content
         self.usage_metadata = usage_metadata
-        self.saved_path     = saved_path
+        self.quiz_id = quiz_id
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 # INTERNAL LLM CALL
 # ─────────────────────────────────────────────────────────────────────────────
 
+
 def _call_quiz_llm(
-    llm:    BaseChatModel,
+    llm: BaseChatModel,
     prompt: str,
-) -> tuple[dict, dict]:
+ ) -> tuple[dict, dict]:
     """
     Invokes the LLM with nested retry logic for parse failures and rate limits.
 
@@ -576,14 +606,13 @@ def _call_quiz_llm(
         # parsed → {"questions": [{...}, ...]}
         # usage  → {"input_tokens": 900, "output_tokens": 450, "total_tokens": 1350}
     """
-    parser               = JsonOutputParser()
+    parser = JsonOutputParser()
     usage_metadata: dict = {}
-    last_error           = None
+    last_error = None
 
     rate_limit_attempts = _MAX_RATE_LIMIT_RETRIES if USE_GEMINI else 1
 
     for rate_attempt in range(rate_limit_attempts):
-
         if USE_GEMINI and rate_attempt > 0:
             backoff = _RPM_BACKOFF_SECONDS[
                 min(rate_attempt - 1, len(_RPM_BACKOFF_SECONDS) - 1)
@@ -602,9 +631,9 @@ def _call_quiz_llm(
                     f"parse attempt {parse_attempt + 1}/{_MAX_QUIZ_RETRIES}"
                 )
 
-                response       = llm.invoke(prompt)
+                response = llm.invoke(prompt)
                 usage_metadata = getattr(response, "usage_metadata", {}) or {}
-                raw_text       = response.content
+                raw_text = response.content
 
                 try:
                     parsed = parser.parse(raw_text)
@@ -617,7 +646,7 @@ def _call_quiz_llm(
                         "Attempting json_repair fallback."
                     )
                     repaired = repair_json(raw_text)
-                    parsed   = json.loads(repaired)
+                    parsed = json.loads(repaired)
                     print("[quiz_chain] json_repair fallback succeeded.")
                     return parsed, usage_metadata
 
@@ -627,7 +656,7 @@ def _call_quiz_llm(
                 if rate_kind == "rpd":
                     raise RateLimitExhaustedError(
                         "rpd",
-                        f"Daily Gemini quota exhausted during quiz generation: {e}"
+                        f"Daily Gemini quota exhausted during quiz generation: {e}",
                     ) from e
 
                 if rate_kind == "rpm":
@@ -653,7 +682,7 @@ def _call_quiz_llm(
     raise RateLimitExhaustedError(
         "rpm",
         f"RPM rate limit unresolved after {rate_limit_attempts} attempts. "
-        f"Last error: {last_error}"
+        f"Last error: {last_error}",
     ) from last_error
 
 
@@ -661,15 +690,16 @@ def _call_quiz_llm(
 # PUBLIC ENTRY POINT
 # ─────────────────────────────────────────────────────────────────────────────
 
+
 @token_guard
 def run_quiz_chain(
     student_id: str,
-    course:     str,
-    topic:      str,
-    weak_areas: list[str],      # empty list = broad retrieval (pre-test / no history)
-    store:      Chroma,
-    llm:        BaseChatModel,
-) -> Any:
+    course: str,
+    topic: str,
+    weak_areas: list[str],  # empty list = broad retrieval (pre-test / no history)
+    store: SupabaseStore,
+    llm: BaseChatModel,
+ ) -> Any:
     """
     Generates a 10-question, three-level assessment quiz grounded in retrieved
     course material for the given student, course, and topic.
@@ -690,104 +720,48 @@ def run_quiz_chain(
     source_pages on every question are overridden from chunk metadata.
     LLM-generated page numbers are not trusted (hallucination confirmed).
 
-    The generated quiz is saved to:
-        data/quizzes/{student_id}_{topic_slug}_{timestamp}.json
+    The generated quiz is saved directly to Supabase (quizzes + quiz_questions).
+    No local files are written. The router reads questions from the DB.
 
-    This chain is stateless beyond disk save. Attaching student answers,
+    This chain is stateless beyond the Supabase write. Attaching student answers,
     marking the revision date as complete, and returning results to the
     frontend are all the router's responsibility.
 
     Args:
-        student_id (str):          Unique student identifier.
-                                   Used by token_guard for quota tracking.
-        course     (str):          Course name, e.g. "Computer Science".
-                                   Injected into the prompt for context.
-        topic      (str):          Topic within the course, e.g. "Sorting Algorithms".
-                                   Used as the retrieval query via get_topic_chunks().
-        weak_areas (list[str]):    Weak section names from the learner profile.
-                                   Empty list → broad retrieval via get_topic_chunks().
-                                   Non-empty → filtered retrieval via _get_weak_area_chunks()
-                                   targeting only sections the student previously failed.
-        store      (Chroma):       Initialised Chroma vector store scoped to
-                                   this student's collection.
-        llm        (BaseChatModel):Initialised LangChain chat model. Ollama
-                                   locally; Gemini 2.5 in production.
+        student_id (str):           Unique student identifier.
+                                    Used by token_guard for quota tracking.
+        course     (str):           Course name, e.g. "Computer Science".
+                                    Injected into the prompt for context.
+        topic      (str):           Topic within the course, e.g. "Sorting Algorithms".
+                                    Used as the retrieval query via get_topic_chunks().
+        weak_areas (list[str]):     Weak section names from the learner profile.
+                                    Empty list → broad retrieval via get_topic_chunks().
+                                    Non-empty → filtered retrieval via _get_weak_area_chunks()
+                                    targeting only sections the student previously failed.
+        store      (SupabaseStore): Initialised Supabase vector store scoped to
+                                    this student.
+        llm        (BaseChatModel): Initialised LangChain chat model. Ollama
+                                    locally; Gemini 2.5 in production.
 
     Returns:
         _SyntheticResponse: Object with three attributes:
             .content        (dict) — processed quiz with 10 questions
             .usage_metadata (dict) — token usage from the LLM call
-            .saved_path     (Path) — path of the saved quiz JSON file
+            .quiz_id        (str)  — UUID of the quiz row in Supabase
 
     Raises:
         ValueError:              If student_id, course, or topic are empty,
                                  or if no chunks are found for the topic.
         RateLimitExhaustedError: If Gemini quota is exhausted and retries
                                  are unrecoverable.
-        RuntimeError:            If retrieval fails or all LLM/parse retries fail.
-        IOError:                 If the quiz file cannot be saved to disk.
-
-    Example:
-        response = run_quiz_chain(
-            student_id = "student_42",
-            course     = "Computer Science",
-            topic      = "Sorting Algorithms",
-            store      = chroma_store,
-            llm        = ollama_llm,
-        )
-
-        # response.content:
-        {
-            "questions": [
-                {
-                    "level":          "surface",
-                    "question":       "What is the time complexity of Quick Sort in the average case?",
-                    "model_answer":   "O(n log n) — award mark for correct complexity; \
-accept 'n log n' without Big-O notation.",
-                    "student_answer": null,
-                    "score":          null,
-                    "explanation":    null,
-                    "source_pages":   [4, 7]
-                },
-                {
-                    "level":          "conceptual",
-                    "question":       "Explain how Merge Sort achieves stable sorting.",
-                    "model_answer":   "Answer should reference that Merge Sort preserves \
-the relative order of equal elements during the merge step; award mark for any \
-correct description of stability through the merging process.",
-                    "student_answer": null,
-                    "score":          null,
-                    "explanation":    null,
-                    "source_pages":   [4, 7]
-                },
-                {
-                    "level":          "deep",
-                    "question":       "Predict how the choice of pivot affects Quick Sort \
-performance on an already-sorted list.",
-                    "model_answer":   "A poor pivot causes unbalanced partitioning leading \
-to O(n²) worst-case; award mark for any reference to degraded time complexity \
-or unbalanced partitions on sorted input.",
-                    "student_answer": null,
-                    "score":          null,
-                    "explanation":    null,
-                    "source_pages":   [4, 7]
-                }
-                # ... 7 more questions
-            ]
-        }
-
-        # response.usage_metadata:
-        {"input_tokens": 920, "output_tokens": 480, "total_tokens": 1400}
-
-        # response.saved_path:
-        PosixPath("data/quizzes/student_42_sorting_algorithms_20250503_142301.json")
+        RuntimeError:            If retrieval, LLM/parse retries, or Supabase
+                                 save fails.
     """
 
     # ── STEP 0: Input validation ──────────────────────────────────────────────
     if not isinstance(student_id, str) or not student_id.strip():
         raise ValueError(
-            "student_id must be a non-empty string. "
-            f"Got: {repr(student_id)}"
+            f"student_id must be a non-empty string. Got: {repr(student_id)}"
         )
     if not isinstance(course, str) or not course.strip():
         raise ValueError(
@@ -833,16 +807,16 @@ or unbalanced partitions on sorted input.",
 
     # ── STEP 2: Build prompt ──────────────────────────────────────────────────
     formatted_chunks = _format_chunks(chunks)
-    source_pages     = _extract_source_pages(chunks)
+    source_pages = _extract_source_pages(chunks)
 
     prompt = QUIZ_PROMPT.format(
-        course     = course.strip(),
-        topic      = topic.strip(),
-        chunks     = formatted_chunks,
-        total      = _TOTAL_QUESTIONS,
-        surface    = _SURFACE_COUNT,
-        conceptual = _CONCEPTUAL_COUNT,
-        deep       = _DEEP_COUNT,
+        course=course.strip(),
+        topic=topic.strip(),
+        chunks=formatted_chunks,
+        total=_TOTAL_QUESTIONS,
+        surface=_SURFACE_COUNT,
+        conceptual=_CONCEPTUAL_COUNT,
+        deep=_DEEP_COUNT,
     )
 
     print(
@@ -858,7 +832,7 @@ or unbalanced partitions on sorted input.",
     except RuntimeError:
         raise
 
-    # ── STEP 4: Post-process & source mapping ─────────────────────────────────
+    # ── STEP 4: Post-process &amp; source mapping ─────────────────────────────────
     try:
         quiz = _validate_and_repair_quiz(parsed)
     except ValueError as e:
@@ -868,10 +842,10 @@ or unbalanced partitions on sorted input.",
 
     print("[quiz_chain] Running per-question source mapping...")
     quiz["questions"] = _map_sources_to_questions(
-        questions = quiz["questions"],
-        store     = store,
-        course    = course,
-        topic     = topic,
+        questions=quiz["questions"],
+        store=store,
+        course=course,
+        topic=topic,
     )
 
     total_generated = len(quiz["questions"])
@@ -881,12 +855,12 @@ or unbalanced partitions on sorted input.",
         f"tokens: {usage_metadata.get('total_tokens', 'N/A')}"
     )
 
-    # ── STEP 5: Save to disk ──────────────────────────────────────────────────
-    saved_path = _save_quiz(quiz, student_id, topic)
+    # ── STEP 5: Save to Supabase ──────────────────────────────────────────────
+    quiz_id = _save_quiz_to_supabase(quiz, student_id, topic)
 
     # ── STEP 6: Return ────────────────────────────────────────────────────────
     return _SyntheticResponse(
-        content        = quiz,
-        usage_metadata = usage_metadata,
-        saved_path     = saved_path,
+        content=quiz,
+        usage_metadata=usage_metadata,
+        quiz_id=quiz_id,
     )
