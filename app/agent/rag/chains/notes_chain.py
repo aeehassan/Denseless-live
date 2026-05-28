@@ -62,7 +62,7 @@ from bs4 import BeautifulSoup
 from langchain_core.documents import Document
 from langchain_core.language_models import BaseChatModel
 from langchain_community.embeddings import HuggingFaceEmbeddings
-from langchain_chroma import Chroma
+from app.database import supabase
 from langchain_core.output_parsers import JsonOutputParser
 from json_repair import repair_json
 
@@ -86,7 +86,7 @@ from app.agent.rag.prompts import (
 )
 from app.agent.rag.ingestion.data_ingestion import process_and_load_file
 from app.agent.rag.ingestion.embeddings import generate_embeddings
-from app.agent.rag.ingestion.vector_store import add_documents_to_chroma
+from app.agent.rag.ingestion.vector_store import SupabaseStore, add_documents_to_supabase
 from app.agent.rag.chains.qa_chain import view_ltm
 from app.services.token_service import token_guard
 
@@ -698,6 +698,67 @@ def _fix_html_tags(text: str) -> str:
     
     return fixed_text
 
+# ─────────────────────────────────────────────────────────────────────────────
+# PRIVATE HELPER — SUPABASE STORAGE UPLOAD
+# ─────────────────────────────────────────────────────────────────────────────
+ 
+_NOTES_BUCKET = "notes"
+ 
+ 
+def _upload_pdf_to_storage(
+    pdf_path: Path,
+    student_id: str,
+) -> str:
+    """
+    Upload a PDF from local disk to Supabase Storage and return its public URL.
+ 
+    Storage layout inside the bucket:
+        notes/
+          └── {student_id}/
+                └── {filename}.pdf
+ 
+    Namespacing by student_id keeps each student's files isolated inside the
+    bucket — mirrors the user_id scoping used in document_chunks.
+ 
+    Args:
+        pdf_path:   Path to the PDF on local disk. File must exist.
+        student_id: Used to namespace the file inside the bucket.
+ 
+    Returns:
+        Public URL string for the uploaded PDF.
+        Example:
+            "https://<project>.supabase.co/storage/v1/object/public/notes/
+             abc123/abc123_Computer_Architecture_20260419_143022.pdf"
+ 
+    Raises:
+        RuntimeError: If the upload or URL retrieval fails.
+    """
+    storage_key = f"{student_id}/{pdf_path.name}"
+ 
+    print(f"[notes_chain] Uploading PDF to Supabase Storage: '{storage_key}'")
+ 
+    try:
+        with open(pdf_path, "rb") as f:
+            file_bytes = f.read()
+ 
+        supabase.storage.from_(_NOTES_BUCKET).upload(
+            path=storage_key,
+            file=file_bytes,
+            file_options={"content-type": "application/pdf"},
+        )
+ 
+        public_url: str = supabase.storage.from_(_NOTES_BUCKET).get_public_url(
+            storage_key
+        )
+ 
+        print(f"[notes_chain] → Upload complete. Public URL: {public_url}")
+        return public_url
+ 
+    except Exception as e:
+        raise RuntimeError(
+            f"PDF upload to Supabase Storage failed. "
+            f"Bucket: '{_NOTES_BUCKET}' | Key: '{storage_key}' | Error: {e}"
+        ) from e
 
 def _build_pdf(
     notes_json: Dict[str, str],
@@ -865,45 +926,112 @@ def _reingest_pdf(
     current_topic: str,
     course: str,
     embedder: HuggingFaceEmbeddings,
-    store: Chroma,
+    store: SupabaseStore,
 ) -> None:
     """
     Runs the full RAG ingestion pipeline on the generated condensed notes PDF
     so that the qa_chain has access to both the original and condensed material.
-
-    After this call, the student's Chroma collection contains:
-        - Original PDF chunks  (raw, verbatim material)
-        - Condensed note chunks (LLM-structured, semantically cleaner)
-
-    The qa_chain retrieves from both simultaneously, giving it richer
-    and more structured retrieval results.
-
+ 
+    After this call:
+        - The PDF lives in Supabase Storage at notes/{student_id}/{filename}
+        - notes.storage_path holds its public URL (not a local path)
+        - document_chunks holds the embedded chunks, FK'd to the notes row
+        - The local temp file is deleted
+ 
+    Full sequence:
+        1. Parse PDF into Document chunks          (reads from local disk)
+        2. Generate embeddings
+        3. Upload PDF to Supabase Storage          (returns public URL)
+        4. Delete local temp file                  (fatal if it fails)
+        5. Resolve current_topic title → topic_id  (topics table lookup)
+        6. Insert notes row with public URL        (captures note_id)
+        7. Insert document_chunks                  (FK'd to note_id)
+ 
     Args:
-        pdf_path:      Path to the generated condensed notes PDF.
-        student_id:    Used for scoping the Chroma collection.
-        current_topic: Used as the topic metadata tag on new chunks.
+        pdf_path:      Path to the generated condensed notes PDF on local disk.
+        student_id:    Used for storage namespacing and DB user_id scoping.
+        current_topic: Topic title string — resolved to topic_id internally.
         course:        The course these documents belong to.
         embedder:      The initialised embedding model.
-        store:         The student-scoped Chroma store.
-
+        store:         The student-scoped SupabaseStore.
+ 
     Returns:
         None
-
+ 
     Raises:
-        RuntimeError: If ingestion, embedding, or storage fails.
+        RuntimeError: If any step (parse, upload, topic lookup, DB insert,
+                      embedding, or chunk ingestion) fails.
     """
-    print(f"[notes_chain] Re-ingesting condensed notes PDF into Chroma...")
-
+    print(f"[notes_chain] Re-ingesting condensed notes PDF into Supabase...")
+ 
     try:
-        # Step 1 — Parse PDF into Document chunks
+        # ── Step 1 — Parse PDF into Document chunks ───────────────────────────
+        # Must happen before the local file is deleted.
         documents = process_and_load_file(file_path=str(pdf_path))
         print(f"[notes_chain] → {len(documents)} chunk(s) parsed from condensed PDF.")
-
-        # Step 2 — Generate embeddings
+ 
+        # ── Step 2 — Generate embeddings ─────────────────────────────────────
         embeddings = generate_embeddings(documents=documents, embedder=embedder)
-
-        # Step 3 — Add to Chroma (deduplication handled inside)
-        add_documents_to_chroma(
+ 
+        # ── Step 3 — Upload PDF to Supabase Storage ───────────────────────────
+        # File is still on disk here — parse must finish before this step.
+        public_url = _upload_pdf_to_storage(
+            pdf_path=pdf_path,
+            student_id=student_id,
+        )
+ 
+        # ── Step 4 — Delete local temp file ──────────────────────────────────
+        # Fatal. The file must be gone after reingest — no stale PDFs left
+        # on the server disk. The source of truth is Supabase Storage.
+        pdf_path.unlink()
+        print(f"[notes_chain] → Local temp file deleted: {pdf_path}")
+ 
+        # ── Step 5 — Resolve topic title → topic_id ──────────────────────────
+        topic_result = (
+            supabase.table("topics")
+            .select("id")
+            .eq("user_id", student_id)
+            .eq("title", current_topic)
+            .single()
+            .execute()
+        )
+ 
+        if not topic_result.data:
+            raise RuntimeError(
+                f"Topic '{current_topic}' not found in topics table "
+                f"for student '{student_id}'. "
+                f"Ensure the topic was created before calling run_notes_chain()."
+            )
+ 
+        topic_id: str = topic_result.data["id"]
+        print(f"[notes_chain] → Resolved topic_id: {topic_id}")
+ 
+        # ── Step 6 — Create notes row, capture note_id ───────────────────────
+        # storage_path is the Supabase Storage public URL — not a local path.
+        notes_result = (
+            supabase.table("notes")
+            .insert(
+                {
+                    "user_id":      student_id,
+                    "topic_id":     topic_id,
+                    "type":         "condensed",
+                    "storage_path": public_url,
+                }
+            )
+            .execute()
+        )
+ 
+        if not notes_result.data:
+            raise RuntimeError(
+                f"Failed to create notes row for student '{student_id}', "
+                f"topic '{current_topic}'. Insert returned no data."
+            )
+ 
+        note_id: str = notes_result.data[0]["id"]
+        print(f"[notes_chain] → Created notes row: {note_id}")
+ 
+        # ── Step 7 — Add chunks to Supabase ──────────────────────────────────
+        add_documents_to_supabase(
             store=store,
             embeddings=embeddings,
             documents=documents,
@@ -911,16 +1039,19 @@ def _reingest_pdf(
             course=course,
             topic=current_topic,
             file_name=pdf_path.name,
+            note_id=note_id,
         )
-
-        print(f"[notes_chain] ✓ Condensed notes successfully ingested into Chroma.")
-
+ 
+        print(
+            f"[notes_chain] ✓ Condensed notes ingested. "
+            f"PDF available at: {public_url}"
+        )
+ 
     except Exception as e:
         raise RuntimeError(
             f"Re-ingestion of condensed notes PDF failed for student "
             f"'{student_id}'. PDF: {pdf_path} | Error: {e}"
         ) from e
-
 
 # ─────────────────────────────────────────────────────────────────────────────
 # MAIN CHAIN FUNCTION
@@ -938,7 +1069,7 @@ def run_notes_chain(
     learning_pace: str,
     llm: BaseChatModel,
     embedder: HuggingFaceEmbeddings,
-    store: Chroma,
+    store: SupabaseStore,
 ) -> Any:
     """
     Generate personalised condensed study notes for a student's topic,
@@ -1217,10 +1348,16 @@ def run_notes_chain(
         student_id=student_id,
         current_topic=current_topic,
     )
- 
-    # ── Step 4: Re-ingest condensed PDF into Chroma ───────────────────────────
-    # Keep this idle for now
-    # _reingest_pdf(...)
+    
+    # ── Step 4: Re-ingest condensed PDF into Supabasa ───────────────────────────
+    _reingest_pdf(
+      pdf_path=pdf_path,          # Path object, built earlier in the chain
+      student_id=student_id,      # already a param on run_notes_chain
+      current_topic=current_topic, # already a param on run_notes_chain
+      course=course,              # already a param on run_notes_chain
+      embedder=embedder,          # already a param on run_notes_chain
+      store=store,                # already a param on run_notes_chain
+  )
  
     # ── Step 5: Build synthetic response for token_guard ─────────────────────
     total_tokens = total_input_tokens + total_output_tokens

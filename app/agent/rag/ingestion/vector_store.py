@@ -1,164 +1,265 @@
 # ══════════════════════════════════════════════════════════════════════════════
 # app/agent/rag/ingestion/vector_store.py
 #
-# Vector store abstraction layer for the CogniLearn RAG pipeline.
-#
-# Pipeline stage handled here:
-#   Storage & Retrieval — Persists embedded document chunks and exposes
-#   a similarity search interface for the retriever step.
+# Vector store layer — Supabase pgvector implementation.
 #
 # Multi-user design:
-#   Every function is scoped to a student_id. Each student's documents
-#   live in an isolated collection (Chroma) or filtered partition
-#   (Supabase pgvector). No student can ever retrieve another's content.
+#   Every function is scoped to a student_id.  Student isolation is enforced
+#   via WHERE user_id = ? on every query and insert.  No student can ever
+#   retrieve another's content.
 #
-# Active backend  : Chroma (local development + testing)
-# Future backend  : Supabase pgvector (production)
+# Active backend: Supabase pgvector (document_chunks table)
 #
-# To switch backends, set the VECTOR_STORE environment variable:
-#   VECTOR_STORE=chroma     (default)
-#   VECTOR_STORE=supabase   (when ready for production)
+# ─────────────────────────────────────────────────────────────────────────────
+# ⚠ SQL SETUP — ran all three functions in my Supabase SQL editor first.
+# Dashboard → SQL Editor → New query → paste → Run
+# ─────────────────────────────────────────────────────────────────────────────
 #
-# Usage:
-#   from app.agent.rag.ingestion.vector_store import get_vector_store, add_documents_to_chroma
+# 1. SIMILARITY SEARCH  (used by query_supabase)
+# ──────────────────────────────────────────────
+# CREATE OR REPLACE FUNCTION match_document_chunks(
+#   query_embedding   vector(768),
+#   match_count       int,
+#   filter_user_id    uuid,
+#   filter_course     text    DEFAULT NULL,
+#   filter_topic      text    DEFAULT NULL,
+#   filter_condensed  boolean DEFAULT false,
+#   score_threshold   float   DEFAULT 0.0
+# )
+# RETURNS TABLE (
+#   id          uuid,
+#   content     text,
+#   metadata    jsonb,
+#   note_id     uuid,
+#   chunk_index int,
+#   similarity  float
+# )
+# LANGUAGE plpgsql AS $$
+# BEGIN
+#   RETURN QUERY
+#   SELECT
+#     dc.id,
+#     dc.content,
+#     dc.metadata,
+#     dc.note_id,
+#     dc.chunk_index,
+#     (1 - (dc.embedding <=> query_embedding))::float AS similarity
+#   FROM document_chunks dc
+#   WHERE dc.user_id = filter_user_id
+#     AND (filter_course IS NULL OR dc.metadata->>'course' = filter_course)
+#     AND (filter_topic  IS NULL OR dc.metadata->>'topic'  = filter_topic)
+#     AND (dc.metadata->>'condensed')::boolean = filter_condensed
+#     AND (1 - (dc.embedding <=> query_embedding)) >= score_threshold
+#   ORDER BY dc.embedding <=> query_embedding
+#   LIMIT match_count;
+# END;
+# $$;
 #
-#   store = get_vector_store(student_id="abc123", embedder=embedder)
-#   add_documents_to_chroma(store, embeddings, documents, course, topic, file_name)
+#
+# 2. FULL TOPIC SWEEP  (used by fetch_all_documents)
+# ────────────────────────────────────────────────────
+# CREATE OR REPLACE FUNCTION fetch_document_chunks(
+#   filter_user_id  uuid,
+#   filter_course   text,
+#   filter_topic    text
+# )
+# RETURNS TABLE (
+#   id          uuid,
+#   content     text,
+#   metadata    jsonb,
+#   note_id     uuid,
+#   chunk_index int
+# )
+# LANGUAGE plpgsql AS $$
+# BEGIN
+#   RETURN QUERY
+#   SELECT
+#     dc.id,
+#     dc.content,
+#     dc.metadata,
+#     dc.note_id,
+#     dc.chunk_index
+#   FROM document_chunks dc
+#   WHERE dc.user_id   = filter_user_id
+#     AND dc.metadata->>'course' = filter_course
+#     AND dc.metadata->>'topic'  = filter_topic
+#   ORDER BY dc.chunk_index;
+# END;
+# $$;
+#
+#
+# 3. SECTION EXPANSION  (used by fetch_section_documents)
+# ─────────────────────────────────────────────────────────
+# CREATE OR REPLACE FUNCTION fetch_section_chunks(
+#   filter_user_id  uuid,
+#   filter_section  text
+# )
+# RETURNS TABLE (
+#   id          uuid,
+#   content     text,
+#   metadata    jsonb,
+#   note_id     uuid,
+#   chunk_index int
+# )
+# LANGUAGE plpgsql AS $$
+# BEGIN
+#   RETURN QUERY
+#   SELECT
+#     dc.id,
+#     dc.content,
+#     dc.metadata,
+#     dc.note_id,
+#     dc.chunk_index
+#   FROM document_chunks dc
+#   WHERE dc.user_id = filter_user_id
+#     AND dc.metadata->>'section' = filter_section
+#   ORDER BY dc.chunk_index;
+# END;
+# $$;
+#
 # ══════════════════════════════════════════════════════════════════════════════
 
-import os
-import numpy as np
 import uuid
+import numpy as np
 from typing import List
 
-from langchain_chroma import Chroma
 from langchain_community.embeddings import HuggingFaceEmbeddings
 from langchain_core.documents import Document
 
+from app.database import supabase
+
 
 # ─────────────────────────────────────────────────────────────────────────────
-# INTERNAL HELPER
+# SUPABASE STORE HANDLE
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-def _get_collection_name(student_id: str) -> str:
+class SupabaseStore:
     """
-    Derives a consistent, namespaced Chroma collection name from a student ID.
+    Lightweight handle representing a student-scoped Supabase vector store.
 
-    This is an internal helper — nothing outside this module should ever
-    construct a collection name manually. All functions go through this
-    so the naming convention stays consistent across the entire codebase.
+    Carries the student_id (= document_chunks.user_id) and the embedder
+    so all store operations have the student context they need without
+    passing student_id through every downstream function call.
 
-    In Chroma  : becomes the collection name  → "student_abc123"
-    In Supabase: becomes a WHERE filter value → WHERE student_id = 'abc123'
+    In Chroma, isolation was achieved via separate collections.
+    Here, isolation is enforced via WHERE user_id = ? on every operation.
+    No student can ever retrieve another student's content.
 
-    Args:
-        student_id: The unique identifier for the student.
-
-    Returns:
-        A namespaced string safe to use as a Chroma collection name.
+    Attributes:
+        student_id: UUID string of the authenticated student.
+        embedder:   Initialised HuggingFaceEmbeddings instance.
     """
-    return f"student_{student_id}"
+
+    def __init__(self, student_id: str, embedder: HuggingFaceEmbeddings) -> None:
+        self.student_id = student_id
+        self.embedder = embedder
+
+    def __repr__(self) -> str:
+        return f"SupabaseStore(student_id='{self.student_id}')"
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# SECTION 1 — CHROMA (active implementation)
+# SECTION 1 — INITIALISATION
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-def get_chroma_store(
+def get_supabase_store(
     student_id: str,
     embedder: HuggingFaceEmbeddings,
-    persist_directory: str = "../chroma_db",
-) -> Chroma:
+) -> SupabaseStore:
     """
-    Initialise or load an existing Chroma vector store for a specific student.
+    Initialise a Supabase vector store scoped to a specific student.
 
-    Each student gets their own isolated Chroma collection derived from
-    their ``student_id``. This means similarity searches are always
-    scoped — a query against student A's store cannot return chunks
-    belonging to student B.
+    Mirrors get_chroma_store() in interface — returns a store handle that
+    all downstream functions (add, query, fetch) operate against.
 
-    If the collection already exists on disk (e.g. the student previously
-    uploaded a PDF), it is loaded rather than recreated — no duplicate
-    chunks are added.
+    No collection is created on disk. The store handle simply encapsulates
+    student context. The underlying data lives in the document_chunks table.
 
     Args:
-        student_id:         Unique identifier for the student.
-        embedder:           Initialised HuggingFaceEmbeddings instance.
-        persist_directory:  Local path where Chroma persists to disk.
-                            Defaults to ``../chroma_db`` (dev only).
+        student_id: Unique identifier for the student (users.id UUID).
+        embedder:   Initialised HuggingFaceEmbeddings instance.
 
     Returns:
-        A ``Chroma`` instance scoped exclusively to this student.
+        SupabaseStore scoped exclusively to this student.
+
+    Raises:
+        RuntimeError: If the document count query fails.
     """
+    print(f"Initialising Supabase store — student: '{student_id}'")
+
     try:
-        collection_name = _get_collection_name(student_id)
-
-        print(f"Initialising Chroma store — student: '{student_id}'")
-        print(f"  → Collection : {collection_name}")
-        print(f"  → Persist dir: {persist_directory}")
-
-        store = Chroma(
-            collection_name=collection_name,
-            embedding_function=embedder,
-            persist_directory=persist_directory,
+        result = (
+            supabase.table("document_chunks")
+            .select("id", count="exact")
+            .eq("user_id", student_id)
+            .execute()
         )
-
-        print(
-            f"  → Chroma store ready. \nDocuments in collection: {store._collection.count()}"
-        )
-        return store
+        count = result.count or 0
+        print(f"  → Supabase store ready. Documents in store: {count}")
     except Exception as e:
-        print(f"Error initializing vector store: {e}")
-        raise
+        raise RuntimeError(
+            f"Failed to count existing documents for student '{student_id}': {e}"
+        ) from e
+
+    return SupabaseStore(student_id=student_id, embedder=embedder)
 
 
-def add_documents_to_chroma(
-    store: Chroma,
+# ─────────────────────────────────────────────────────────────────────────────
+# SECTION 2 — INGESTION
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+def add_documents_to_supabase(
+    store: SupabaseStore,
     embeddings: np.ndarray,
     documents: List[Document],
     condensed: bool,
     course: str,
     topic: str,
     file_name: str,
+    note_id: str,
 ) -> None:
     """
-    Add a list of LangChain Document objects to a student's Chroma store.
+    Add a list of chunked Documents and their embeddings to document_chunks.
 
-    Before inserting, checks the existing collection for duplicate content.
-    Documents whose page_content already exists in the store are silently
-    skipped — only genuinely new documents are inserted. This prevents
-    duplicate chunks from accumulating across notebook reruns or repeated
-    ingestion calls on the same PDF.
+    Mirrors add_documents_to_chroma() in logic and interface.
 
-    Deduplication is performed by hashing each document's page_content.
-    Two documents with identical content are considered the same chunk
-    regardless of their metadata or element_id.
+    Deduplication:
+        Before inserting, fetches all existing chunks for this student /
+        course / topic combination and builds a content-hash set.
+        Documents whose page_content already exists are silently skipped.
+        Documents and embeddings are filtered in sync so the final lists
+        are always guaranteed to be the same length.
 
-    Documents and embeddings are filtered in sync — the final lists
-    passed to Chroma are always guaranteed to be the same length.
+    Batching:
+        Rows are inserted in batches of 50 to avoid PostgREST payload limits.
+
+    Schema note:
+        document_chunks.note_id is a non-nullable FK → notes.id.
+        The caller (router or _reingest_pdf in notes_chain) must supply
+        a valid note_id created before this call.
 
     Args:
-        store:      A student-scoped Chroma store (from get_chroma_store).
-        embeddings: Corresponding embeddings for the documents as a
-                    numpy array. Must be the same length as documents.
-        documents:  List of chunked Document objects from ingestion.
-        condensed:  Whether the documents are condensed or not.
-        course:     The course these documents belong to.
-        topic:      The topic these documents belong to.
-        file_name:  The name of the source PDF file.
+        store:      Student-scoped SupabaseStore (from get_supabase_store).
+        embeddings: Numpy array of embeddings, one per document (shape N×768).
+        documents:  List of chunked Document objects from data_ingestion.py.
+        condensed:  True if these are condensed notes chunks; False for originals.
+        course:     Course name — stored in metadata and used for dedup scoping.
+        topic:      Topic name — stored in metadata and used for dedup scoping.
+        file_name:  Source PDF filename — stored in metadata.
+        note_id:    UUID of the notes row this chunk belongs to (FK).
 
     Returns:
         None
 
     Raises:
         ValueError:   If documents and embeddings lengths do not match.
-        RuntimeError: If fetching existing documents or inserting new
-                      ones fails unexpectedly.
+        RuntimeError: If fetching existing documents or batch insertion fails.
     """
     if not documents:
-        print("  ⚠ No documents provided — skipping Chroma insertion.")
+        print("  ⚠ No documents provided — skipping Supabase insertion.")
         return
 
     if len(documents) != len(embeddings):
@@ -167,27 +268,39 @@ def add_documents_to_chroma(
             f"number of embeddings ({len(embeddings)})."
         )
 
-    # ── Step 1: Fetch existing content hashes from the collection ────────────
+    student_id = store.student_id
+
+    # ── Step 1: Fetch existing content hashes for deduplication ──────────────
+    # Scoped to this student's course+topic so the dedup check is targeted
+    # rather than scanning the entire student store.
     try:
-        existing = store.get()
-        existing_contents = existing.get("documents", [])
+        existing_result = supabase.rpc(
+            "fetch_document_chunks",
+            {
+                "filter_user_id": student_id,
+                "filter_course": course,
+                "filter_topic": topic,
+            },
+        ).execute()
 
         existing_hashes: set[int] = {
-            hash(content.strip()) for content in existing_contents if content
+            hash(row["content"].strip())
+            for row in existing_result.data
+            if row.get("content")
         }
 
         print(
-            f"  [vector_store] {len(existing_hashes)} existing chunk(s) found in collection."
+            f"  [vector_store] {len(existing_hashes)} existing chunk(s) found "
+            f"for course='{course}', topic='{topic}'."
         )
 
     except Exception as e:
         raise RuntimeError(
-            f"Failed to fetch existing documents from Chroma store "
-            f"during deduplication check. | Error: {e}"
+            f"Failed to fetch existing documents during deduplication check. "
+            f"| Error: {e}"
         ) from e
 
-    # ── Step 2: Filter documents AND embeddings in sync ───────────────────────
-    # Zip together so both lists stay aligned after filtering.
+    # ── Step 2: Filter documents and embeddings in sync ───────────────────────
     new_pairs = [
         (doc, emb)
         for doc, emb in zip(documents, embeddings)
@@ -195,7 +308,6 @@ def add_documents_to_chroma(
     ]
 
     skipped = len(documents) - len(new_pairs)
-
     if skipped > 0:
         print(f"  [vector_store] {skipped} duplicate chunk(s) skipped.")
 
@@ -205,342 +317,323 @@ def add_documents_to_chroma(
         )
         return
 
-    # Unzip back into separate lists for Chroma insertion
     new_documents, new_embeddings = zip(*new_pairs)
 
-    # ── Step 3: Build Chroma insertion payload ────────────────────────────────
+    # ── Step 3: Build insertion rows ──────────────────────────────────────────
+    source = f"{course}_{topic}_{file_name}"
+    rows = []
+
+    for i, (doc, embedding) in enumerate(zip(new_documents, new_embeddings)):
+        metadata = dict(doc.metadata)
+        metadata["course"] = course
+        metadata["topic"] = topic
+        metadata["condensed"] = condensed
+        metadata["source"] = source
+        metadata["doc_index"] = i
+        metadata["content_length"] = len(doc.page_content)
+
+        rows.append(
+            {
+                "id": str(uuid.uuid4()),
+                "note_id": note_id,
+                "user_id": student_id,
+                "content": doc.page_content,
+                "embedding": embedding.tolist(),  # ndarray → Python list for pgvector
+                "chunk_index": i,
+                "metadata": metadata,
+            }
+        )
+
+    # ── Step 4: Batch insert (50 rows per request) ────────────────────────────
     try:
         print(
-            f"  [vector_store] Adding {len(new_documents)} new chunk(s) to Chroma store..."
+            f"  [vector_store] Adding {len(rows)} new chunk(s) to Supabase..."
         )
+        batch_size = 50
+        for batch_start in range(0, len(rows), batch_size):
+            batch = rows[batch_start : batch_start + batch_size]
+            supabase.table("document_chunks").insert(batch).execute()
 
-        ids = []
-        metadatas = []
-        documents_text = []
-        embedding_list = []
-
-        # Standardised source naming
-        source = f"{course}_{topic}_{file_name}"
-
-        for i, (doc, embedding) in enumerate(zip(new_documents, new_embeddings)):
-            doc_id = f"doc_{uuid.uuid4().hex[:8]}_{i}"
-            ids.append(doc_id)
-
-            metadatum = dict(doc.metadata)
-            metadatum["course"] = course
-            metadatum["topic"] = topic
-            metadatum["condensed"] = condensed
-            metadatum["source"] = source
-            metadatum["doc_index"] = i
-            metadatum["content_length"] = len(doc.page_content)
-            metadatas.append(metadatum)
-
-            documents_text.append(doc.page_content)
-            embedding_list.append(embedding.tolist())
-
-        store._collection.add(
-            ids=ids,
-            documents=documents_text,
-            metadatas=metadatas,
-            embeddings=embedding_list,
-        )
-
-        print(f"  [vector_store] ✓ Successfully added {len(new_documents)} chunk(s).")
-        print(
-            f"  [vector_store] Total documents in collection: {store._collection.count()}"
-        )
+        print(f"  [vector_store] ✓ Successfully added {len(rows)} chunk(s).")
 
     except Exception as e:
         raise RuntimeError(
-            f"Failed to add documents to Chroma store. "
-            f"Attempted to insert {len(new_documents)} chunk(s). | Error: {e}"
+            f"Failed to insert documents into Supabase. "
+            f"Attempted to insert {len(rows)} chunk(s). | Error: {e}"
         ) from e
 
 
-def query_chroma(
-    store: Chroma,
+# ─────────────────────────────────────────────────────────────────────────────
+# SECTION 3 — RETRIEVAL
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+def query_supabase(
+    store: SupabaseStore,
     query: str,
     top_k: int = 5,
     score_threshold: float = 0.5,
     course: str | None = None,
     topic: str | None = None,
     condensed: bool = False,
-) -> List[tuple[Document, float]]:
+) -> List[Document]:
     """
-    Run a semantic similarity search scoped to one student's Chroma store.
-    It is also designed to perform filtering such that only the course and
-    topic in question are returned.
+    Run a semantic similarity search against the student's document_chunks.
 
-    Because the store was initialised with the student's collection,
-    this search is physically isolated — it cannot surface documents
-    belonging to any other student.
+    Mirrors query_chroma() in interface and behaviour.
 
-    The query string is embedded at runtime using the same model used
-    during ingestion, then ranked by cosine similarity. Only chunks
-    that meet or exceed ``score_threshold`` are returned.
+    Embeds the query string using the store's embedder, then calls the
+    match_document_chunks SQL function which applies cosine similarity
+    (via pgvector <=> operator), optional metadata filters, and the
+    score threshold entirely in Postgres — only passing chunks are returned.
+
+    Deduplication:
+        Identical page_content strings are collapsed to one chunk.
+        First occurrence wins. This mirrors the Chroma dedup logic.
+
+    Score threshold:
+        Applied inside the SQL function as:
+            (1 - (embedding <=> query_embedding)) >= score_threshold
+        0.5 → balanced starting point.
+        0.1 → too lenient.  0.9 → too strict (may return nothing).
 
     Args:
-        store:            A student-scoped, populated Chroma store.
-        query:            The question or topic string to search for.
-        top_k:            Number of most relevant chunks to return (default 5).
-        score_threshold:  The minimum confidence level (0.0–1.0) for a chunk
-                          to be considered relevant to the query.
-                          Think of it as a cut-off grade — chunks that score
-                          below it are discarded, chunks above it are returned.
-                          A passing chunk must be both mathematically similar
-                          (vector distance) and contextually relevant to the query.
-
-                          0.5 → balanced, recommended starting point
-                          0.1 → too lenient, returns irrelevant chunks
-                          0.9 → too strict, may return nothing at all
-        course:           The course to filter by.
-        topic:            The topic to filter by.
+        store:           Student-scoped SupabaseStore.
+        query:           The question or topic string to search for.
+        top_k:           Number of most relevant chunks to return (default 5).
+        score_threshold: Minimum cosine similarity for a chunk to pass (0.0–1.0).
+        course:          Optional — filter to a specific course.
+        topic:           Optional — filter to a specific topic.
+        condensed:       If True, searches condensed notes chunks only.
 
     Returns:
-        A list of up to ``top_k`` Document objects, most relevant first,
-        each retaining its full metadata from ingestion.
+        List of Document objects, most relevant first, each with full metadata.
+
+    Raises:
+        RuntimeError: If embedding or RPC call fails.
     """
     print(
-        f"Querying Chroma (top_k={top_k}, threshold={score_threshold}): '{query[:60]}...'"
+        f"Querying Supabase (top_k={top_k}, threshold={score_threshold}): "
+        f"'{query[:60]}...'"
     )
 
     try:
-        # To enable filter search as well as full search
-        filters = {}
-        filters["condensed"] = condensed
+        # Embed the query string (BGE prefix applied by caller in retriever.py)
+        query_embedding: list = store.embedder.embed_query(query)
 
-        if course is not None:
-            filters["course"] = course
+        result = supabase.rpc(
+            "match_document_chunks",
+            {
+                "query_embedding": query_embedding,
+                "match_count": top_k,
+                "filter_user_id": store.student_id,
+                "filter_course": course,
+                "filter_topic": topic,
+                "filter_condensed": condensed,
+                "score_threshold": score_threshold,
+            },
+        ).execute()
 
-        if topic is not None:
-            filters["topic"] = topic
+        if not result.data:
+            print("  → No results returned from Supabase.")
+            return []
 
-        # similarity_search_with_score returns (Document, score) tuples
-        # Chroma uses L2 distance — lower score = more similar
-        # We convert to a 0.0–1.0 relevance scale for a consistent interface
-        results_with_scores = store.similarity_search_with_score(
-            query=query,
-            k=top_k,
-            filter=filters if filters else None,  # ← only pass filter when non-empty
-        )
+        # Deduplicate by page_content — same as Chroma post-processing
+        seen_contents: set[str] = set()
+        documents: List[Document] = []
 
-        # Remove duplicate chunks by content
-        # Chroma sometimes returns identical or near-identical chunks
-        # This block ensures each unique chunk appears only once
-        seen_contents = set()
-        unique_results = []
+        for row in result.data:
+            content = row["content"].strip()
+            if content in seen_contents:
+                continue
+            seen_contents.add(content)
 
-        for doc, score in results_with_scores:
-            content = doc.page_content.strip()
+            metadata = dict(row.get("metadata") or {})
+            metadata["similarity"] = row["similarity"]
 
-            if content not in seen_contents:
-                seen_contents.add(content)
-                unique_results.append((doc, score))
-
-        # Replace original results with deduplicated version
-        results_with_scores = unique_results
-
-        # Filter out chunks that fall below the score threshold
-        filtered = [
-            doc
-            for doc, score in results_with_scores
-            if (1 - score) >= score_threshold  # convert distance → similarity
-        ]
+            documents.append(
+                Document(page_content=row["content"], metadata=metadata)
+            )
 
         print(
-            f"  → Retrieved {len(results_with_scores)} chunk(s), {len(filtered)} passed threshold."
+            f"  → Retrieved {len(result.data)} chunk(s), "
+            f"{len(documents)} unique passed threshold."
         )
-        return filtered
+        return documents
+
     except Exception as e:
-        print(f"Error querying vector store: {e}")
+        print(f"Error querying Supabase vector store: {e}")
         raise
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-# SECTION 2 — SUPABASE / PGVECTOR (placeholders — not yet implemented)
-#
-# When implementing:
-#   - student_id becomes a metadata column stored on every row
-#   - Queries add WHERE student_id = ? to scope results per student
-#   - Same isolation guarantee as Chroma, different mechanism
-#   - Only these functions change — nothing in retriever.py or chains
-# ─────────────────────────────────────────────────────────────────────────────
-
-
-# TODO: implement when switching to Supabase
-def get_supabase_store(
-    student_id: str,
-    embedder: HuggingFaceEmbeddings,
-):
-    """
-    Initialise a Supabase pgvector store scoped to a specific student.
-
-    Will use SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY from environment.
-    student_id will be stored as a metadata column on every row so that
-    all queries can filter with WHERE student_id = ? for isolation.
-
-    Args:
-        student_id: Unique identifier for the student.
-        embedder:   Initialised embedding model instance.
-    """
-    pass
-
-
-# TODO: implement when switching to Supabase
-def add_documents_to_supabase(
-    student_id: str,
-    documents: List[Document],
-) -> None:
-    """
-    Add LangChain Document objects to the Supabase pgvector table.
-
-    Will inject student_id into every document's metadata before
-    insertion so the row is always scoped to the correct student.
-    Mirrors the signature and behaviour of add_documents_to_chroma().
-
-    Args:
-        student_id: Unique identifier for the student.
-        documents:  List of chunked Document objects from ingestion.
-    """
-    pass
-
-
-# TODO: implement when switching to Supabase
-def query_supabase(
-    student_id: str,
-    query: str,
-    top_k: int = 5,
+def fetch_all_documents(
+    store: SupabaseStore,
+    course: str,
+    topic: str,
 ) -> List[Document]:
     """
-    Run a similarity search against the Supabase pgvector store,
-    filtered to a specific student's documents.
+    Fetch every document chunk for a student's course + topic without ranking.
 
-    Will support both:
-      - Semantic retrieval  (cosine similarity on query vector)
-      - Hybrid retrieval    (topic metadata filter + cosine similarity)
+    Used by get_topic_chunks() in retriever.py to perform a full sweep of the
+    student's material before grouping into sections. Returns both original and
+    condensed chunks (no condensed filter) — this mirrors get_topic_chunks()'s
+    existing behaviour where all content is fetched for notes and quiz chains.
+
+    No similarity scoring — results are ordered by chunk_index (ingestion order).
 
     Args:
-        student_id: Unique identifier for the student.
-        query:      The question or topic string to search for.
-        top_k:      Number of most relevant chunks to return.
+        store:  Student-scoped SupabaseStore.
+        course: Course name to filter on.
+        topic:  Topic name to filter on.
+
+    Returns:
+        All Document objects for this student / course / topic, ordered by
+        chunk_index. Empty list if none exist.
+
+    Raises:
+        RuntimeError: If the RPC call fails.
     """
-    pass
+    try:
+        result = supabase.rpc(
+            "fetch_document_chunks",
+            {
+                "filter_user_id": store.student_id,
+                "filter_course": course,
+                "filter_topic": topic,
+            },
+        ).execute()
+
+        if not result.data:
+            return []
+
+        return [
+            Document(
+                page_content=row["content"],
+                metadata=dict(row.get("metadata") or {}),
+            )
+            for row in result.data
+        ]
+
+    except Exception as e:
+        raise RuntimeError(
+            f"fetch_all_documents failed for student='{store.student_id}', "
+            f"course='{course}', topic='{topic}'. | Error: {e}"
+        ) from e
+
+
+def fetch_section_documents(
+    store: SupabaseStore,
+    section: str,
+) -> List[Document]:
+    """
+    Fetch all chunks tagged with a given section name for a student.
+
+    Used by _expand_with_section_context() in retriever.py to pull all
+    sibling chunks that share the same section heading as the initial
+    seed results. This enriches the LLM context with the full section
+    rather than just the matched fragment.
+
+    No condensed filter is applied — matches the original _expand_with_section_context
+    behaviour where all chunks in a section are fetched regardless of condensed status.
+
+    Args:
+        store:   Student-scoped SupabaseStore.
+        section: Section name from metadata (metadata->>'section').
+
+    Returns:
+        All Document objects tagged with this section, ordered by chunk_index.
+        Empty list if none found (non-fatal — caller handles gracefully).
+
+    Raises:
+        RuntimeError: If the RPC call fails.
+    """
+    try:
+        result = supabase.rpc(
+            "fetch_section_chunks",
+            {
+                "filter_user_id": store.student_id,
+                "filter_section": section,
+            },
+        ).execute()
+
+        if not result.data:
+            return []
+
+        return [
+            Document(
+                page_content=row["content"],
+                metadata=dict(row.get("metadata") or {}),
+            )
+            for row in result.data
+        ]
+
+    except Exception as e:
+        raise RuntimeError(
+            f"fetch_section_documents failed for student='{store.student_id}', "
+            f"section='{section}'. | Error: {e}"
+        ) from e
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# SECTION 3 — FACTORY
+# SECTION 4 — FACTORIES
 # ─────────────────────────────────────────────────────────────────────────────
 
 
 def query_store(
-    store: Chroma,
+    store: SupabaseStore,
     query: str,
     top_k: int = 5,
     score_threshold: float = 0.5,
     course: str | None = None,
     topic: str | None = None,
-    backend: str | None = None,
-    condensed: bool = False
+    condensed: bool = False,
 ) -> List[Document]:
     """
-    Factory — routes a similarity search to the correct backend.
+    Single query entry point used exclusively by retriever.py.
 
-    This is the single query entry point retriever.py uses.
-    It means retriever.py never imports query_chroma() or
-    query_supabase() directly — only this function. When the
-    backend switches to Supabase, only this function changes
-    internally. retriever.py touches nothing.
+    Retriever.py never calls query_supabase() directly — only this function.
+    This preserves the original design where retriever.py is backend-agnostic
+    and any backend change is isolated to vector_store.py.
 
     Args:
-        store:            An initialised, student-scoped vector store.
-        query:            The question or topic string to search for.
-        top_k:            Number of most relevant chunks to return.
-        score_threshold:  Minimum relevance score for a chunk to pass.
-                          See query_chroma() for full definition.
-        course:           The course to filter by.
-        topic:            The topic to filter by.
-        backend:          Override the env variable programmatically.
-                          Useful in tests. Defaults to None (reads from env).
+        store:           Student-scoped SupabaseStore.
+        query:           The question or topic string to search for.
+        top_k:           Number of most relevant chunks to return.
+        score_threshold: Minimum relevance score for a chunk to pass.
+        course:          Optional course filter.
+        topic:           Optional topic filter.
+        condensed:       If True, search condensed notes only.
 
     Returns:
-        A list of relevant Document objects with full metadata intact.
-
-    Raises:
-        ValueError:          If backend is not "chroma" or "supabase".
-        NotImplementedError: If "supabase" is requested before implemented.
+        List of relevant Document objects with full metadata.
     """
-    resolved_backend = (backend or os.getenv("VECTOR_STORE", "chroma")).lower().strip()
-
-    if resolved_backend == "chroma":
-        return query_chroma(
-            store=store,
-            query=query,
-            top_k=top_k,
-            score_threshold=score_threshold,
-            course=course,
-            topic=topic,
-            condensed=condensed,
-        )
-
-    elif resolved_backend == "supabase":
-        raise NotImplementedError(
-            "Supabase query backend is not yet implemented. "
-            "Set VECTOR_STORE=chroma for local development."
-        )
-
-    else:
-        raise ValueError(
-            f"Unrecognised vector store backend: '{resolved_backend}'. "
-            f"Valid options are: 'chroma', 'supabase'."
-        )
+    return query_supabase(
+        store=store,
+        query=query,
+        top_k=top_k,
+        score_threshold=score_threshold,
+        course=course,
+        topic=topic,
+        condensed=condensed,
+    )
 
 
 def get_vector_store(
     student_id: str,
     embedder: HuggingFaceEmbeddings,
-    backend: str | None = None,
-) -> Chroma:
+) -> SupabaseStore:
     """
-    Factory — returns the correct vector store scoped to a student.
+    Single store initialisation entry point used by routers and chains.
 
-    This is the single entry point the rest of the pipeline uses.
-    Swapping from Chroma to Supabase in production requires only:
-      1. Setting VECTOR_STORE=supabase in .env
-      2. Implementing the three Supabase placeholder functions above
-    No changes needed in retriever.py or any chain file.
+    Chains and routers never call get_supabase_store() directly — only this
+    function. Keeps the backend swap transparent to all callers.
 
     Args:
         student_id: Unique identifier for the student.
         embedder:   Initialised embedding model instance.
-        backend:    Override the env variable programmatically.
-                    Useful in tests. Defaults to None (reads from env).
 
     Returns:
-        An initialised, student-scoped vector store instance.
-
-    Raises:
-        ValueError:          If backend is not "chroma" or "supabase".
-        NotImplementedError: If "supabase" is requested before implemented.
+        Initialised, student-scoped SupabaseStore.
     """
-    resolved_backend = (backend or os.getenv("VECTOR_STORE", "chroma")).lower().strip()
-
-    print(f"Vector store backend: '{resolved_backend}' | student: '{student_id}'")
-
-    if resolved_backend == "chroma":
-        return get_chroma_store(
-            student_id=student_id,
-            embedder=embedder,
-        )
-
-    elif resolved_backend == "supabase":
-        # Placeholder — will call get_supabase_store() once implemented
-        raise NotImplementedError(
-            "Supabase pgvector backend is not yet implemented. "
-            "Set VECTOR_STORE=chroma for local development."
-        )
-
-    else:
-        raise ValueError(
-            f"Unrecognised vector store backend: '{resolved_backend}'. "
-            f"Valid options are: 'chroma', 'supabase'."
-        )
+    print(f"Vector store backend: 'supabase' | student: '{student_id}'")
+    return get_supabase_store(student_id=student_id, embedder=embedder)

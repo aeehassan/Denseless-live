@@ -49,6 +49,16 @@ DenseLess/
 |   |       
 │   ├── schemas/         # Pydantic models
 │   └── agent/           # LangChain AI orchestration
+│       ├── rag/
+│       |   ├── chains/
+│       |   ├── ingestion/         
+│       |   |   ├── data_ingestion.py         
+│       |   |   ├── embeddings.py         
+│       |   │   └── vector_store.py           
+│       |   ├── retrieval/                 
+│       |   │   └── retriever.py           
+│       |   └── prompts.py                    
+│       └── llm.ipynb    # Notebook I used to test my RAG pipeline b4 building the scripts
 | 
 ├── data/                # data that were stored for the local implementation
 │   ├── chat_history/
