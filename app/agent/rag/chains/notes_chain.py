@@ -1073,7 +1073,7 @@ def run_notes_chain(
 ) -> Any:
     """
     Generate personalised condensed study notes for a student's topic,
-    construct a PDF, re-ingest it into Chroma, and return the PDF path.
+    construct a PDF, re-ingest it into Supabase.
  
     This function runs once per student request and handles the full
     lifecycle internally — from topic relatedness classification through

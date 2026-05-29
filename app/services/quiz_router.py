@@ -26,7 +26,6 @@ Pipeline phases (detected from learner profile array state):
         revision_dates[topic] exists AND today matches a pending date.
         Adaptive retrieval — targets weak sections only if any exist.
 
-This module is a plain Python callable (no FastAPI) for local dev and testing.
 When FastAPI is integrated, wrap handle_quiz_request() in a POST route handler
 inside app/routers/quiz.py with minimal changes.
 
@@ -47,8 +46,8 @@ Dev usage:
         student_id      = "student_42",
         course          = "Computer Science",
         topic           = "Sorting Algorithms",
-        store           = chroma_store,
-        llm             = ollama_llm,
+        store           = supabase_store,
+        llm             = ollama_llm | gemini_llm,
         simulated_today = "2026-05-11"  # Optional: ISO date string - YYYY-MM-DD (Year-Month-Day)
     )
 
@@ -65,7 +64,8 @@ from pathlib import Path
 from typing import Any
 
 from langchain_core.language_models import BaseChatModel
-from langchain_community.vectorstores import Chroma
+from app.agent.rag.ingestion.vector_store import SupabaseStore
+from app.database import supabase
 
 from app.agent.rag.chains.quiz_chain import run_quiz_chain
 
@@ -73,7 +73,7 @@ from app.agent.rag.chains.quiz_chain import run_quiz_chain
 # STORAGE
 # ─────────────────────────────────────────────────────────────────────────────
 
-_PROFILES_DIR = Path(__file__).parent.parent.parent / "data" / "profiles"
+# _PROFILES_DIR = Path(__file__).parent.parent.parent / "data" / "profiles"
 
 # Spaced repetition intervals in days (anchored to post-test date)
 _REVISION_INTERVALS_DAYS = [1, 3, 7, 14]
@@ -85,104 +85,101 @@ _REVISION_INTERVALS_DAYS = [1, 3, 7, 14]
 
 def _load_profile(student_id: str) -> dict:
     """
-    Loads the learner profile JSON from disk.
+    Loads the learner profile from the Supabase database.
 
     Args:
-        student_id (str): Unique student identifier.
+        student_id (str): Unique student identifier (UUID mapping to user_id).
 
     Returns:
-        dict: Parsed learner profile.
+        dict: Parsed learner profile containing database row values.
 
     Raises:
-        FileNotFoundError: If the profile file does not exist.
-        ValueError:        If the file is not valid JSON.
+        ValueError: If the profile row does not exist for the given user.
+        Exception:  If the database request fails (handled by the Supabase client).
 
     Example:
-        profile = _load_profile("student_1042")
-        # profile → {"topics": {}, "scores": {...}, "revision_dates": {}, ...}
+        profile = _load_profile("123e4567-e89b-12d3-a456-426614174000")
+        # profile → {"id": "...", "user_id": "...", "learning_pace": "average", "tokens_remaining": 1000000, ...}
     """
-    path = _PROFILES_DIR / f"{student_id}.json"
+    # Query the learner_profiles table for the specific user
+    response = supabase.table("learner_profiles").select("*").eq("user_id", student_id).execute()
 
-    if not path.exists():
-        raise FileNotFoundError(
+    # The Supabase Python client returns a list in response.data
+    if not response.data:
+        raise ValueError(
             f"Learner profile not found for student '{student_id}'. "
-            f"Expected at: {path}"
+            f"Ensure the user profile was created during registration."
         )
 
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except json.JSONDecodeError as e:
-        raise ValueError(
-            f"Learner profile for '{student_id}' is not valid JSON: {e}"
-        ) from e
+    return response.data[0]
 
 
 def _save_profile(student_id: str, profile: dict) -> None:
     """
-    Writes the updated learner profile back to disk.
+    Updates the learner profile in the Supabase database.
 
     Args:
-        student_id (str):  Unique student identifier.
-        profile    (dict): Updated profile dict.
+        student_id (str):  Unique student identifier (UUID mapping to user_id).
+        profile    (dict): Updated profile dict containing valid table columns 
+                           (e.g., 'learning_pace', 'strong_topics').
 
     Raises:
-        IOError: If the file cannot be written.
+        ValueError: If the update operation fails or the user does not exist.
+        Exception:  If the database request fails (handled by the Supabase client).
 
     Example:
-        _save_profile("student_42", updated_profile)
-        # Overwrites data/profiles/student_42.json
+        updated_data = {"learning_pace": "fast", "tokens_used": 1500}
+        _save_profile("123e4567-e89b-12d3-a456-426614174000", updated_data)
+        # Updates the specific columns in the learner_profiles table
     """
-    path = _PROFILES_DIR / f"{student_id}.json"
+    # Perform an update operation targeting the specific user_id
+    response = supabase.table("learner_profiles").update(profile).eq("user_id", student_id).execute()
 
-    try:
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(profile, f, indent=2, ensure_ascii=False)
-        print(f"[quiz_router] Profile saved: {path}")
-    except Exception as e:
-        raise IOError(
-            f"Failed to save profile for student '{student_id}': {e}"
-        ) from e
+    if not response.data:
+        raise ValueError(
+            f"Failed to update profile for student '{student_id}'. "
+            f"The user might not exist in the database."
+        )
+    
+    print(f"[quiz_router] Profile updated in database for user: {student_id}")
 
-
-def _ensure_topic(profile: dict, topic: str) -> dict:
+def _ensure_topic(user_id: str, topic_id: str) -> dict:
     """
-    Ensures the topic key exists in the profile with all required fields.
+    Ensures the student_topic record exists for a given user and topic.
 
-    Initialises the topic structure if this is the first time the student
-    is taking a quiz on this topic. Mutates profile in place.
+    Initialises the student_topic structure in the database if this is the first time 
+    the student is interacting with this topic.
 
     Args:
-        profile (dict): Learner profile dict.
-        topic   (str):  Topic name.
+        user_id  (str): Unique student identifier (UUID).
+        topic_id (str): Unique topic identifier (UUID).
 
     Returns:
-        dict: The topic sub-dict (initialised or existing).
+        dict: The student_topic row (initialised or existing).
 
     Example:
-        topic_data = _ensure_topic(profile, "Sorting Algorithms")
-        # topic_data → {"weak_areas": [], "strong_areas": []}
+        topic_data = _ensure_topic("user-uuid", "topic-uuid")
+        # topic_data → {"id": "...", "notes_reviewed": False, "weak_areas": [], "strong_areas": []}
     """
-    if "topics" not in profile:
-        profile["topics"] = {}
+    # Check if the relational record already exists
+    response = supabase.table("student_topics").select("*").eq("user_id", user_id).eq("topic_id", topic_id).execute()
 
-    if topic not in profile["topics"]:
-        profile["topics"][topic] = {
-            "weak_areas":  [],
-            "strong_areas": [],
-        }
-        print(f"[quiz_router] New topic initialised in profile: '{topic}'")
+    if response.data:
+        return response.data[0]
 
-    if "scores" not in profile:
-        profile["scores"] = {"comprehension": [], "retention": []}
+    # If not, insert a new record matching the schema defaults
+    new_data = {
+        "user_id": user_id,
+        "topic_id": topic_id,
+        "notes_reviewed": False,
+        "weak_areas": [],
+        "strong_areas": []
+    }
+    
+    insert_response = supabase.table("student_topics").insert(new_data).execute()
+    print(f"[quiz_router] New student_topic initialised for user '{user_id}' and topic '{topic_id}'")
 
-    if "revision_dates" not in profile:
-        profile["revision_dates"] = {}
-
-    if "notes_reviewed" not in profile:
-        profile["notes_reviewed"] = False
-
-    return profile["topics"][topic]
+    return insert_response.data[0]
 
 
 def _generate_revision_schedule(anchor: date) -> list[dict]:
@@ -224,27 +221,25 @@ def _generate_revision_schedule(anchor: date) -> list[dict]:
 
 
 def _detect_phase(
-    profile: dict,
-    topic:   str,
+    student_topic: dict,
     current_date: date,
 ) -> tuple[str, str | None]:
     """
-    Inspects learner profile array state to determine the current quiz phase.
+    Inspects the database records to determine the current quiz phase.
 
     Phase detection order (evaluated top to bottom — first match wins):
 
-        "pre_test"           comprehension is empty
-        "blocked"            comprehension has 1 entry, notes_reviewed = False
-        "post_test"          comprehension has 1 entry, notes_reviewed = True
-        "schedule_pending"   retention has 1 entry, revision_dates[topic] empty
-        "revision"           revision_dates[topic] exists, today matches pending date
-        "no_quiz_due"        revision_dates[topic] exists, today does not match
-        "series_complete"    all revision dates completed
+        "pre_test"         comprehension is empty
+        "blocked"          comprehension has 1 entry, notes_reviewed = False
+        "post_test"        comprehension has 1 entry, notes_reviewed = True
+        "schedule_pending" retention has 1 entry, revision_gates empty
+        "revision"         revision_gates exist, today matches locked date
+        "no_quiz_due"      revision_gates exist, today does not match
+        "series_complete"  all revision dates completed
 
     Args:
-        profile (dict): Loaded learner profile.
-        topic   (str):  Topic name being requested.
-        current_date (date): ...
+        student_topic (dict): The loaded student_topic row from the database.
+        current_date  (date): The current date to evaluate against.
 
     Returns:
         tuple[str, str | None]:
@@ -252,16 +247,22 @@ def _detect_phase(
             message — human-readable string for non-ok phases, None for ok phases
 
     Example:
-        phase, msg = _detect_phase(profile, "Sorting Algorithms")
+        phase, msg = _detect_phase(student_topic_row, date.today())
         # ("pre_test", None)
-        # ("blocked", "Please complete your study notes before taking the post-test.")
-        # ("no_quiz_due", "Your next revision is in 3 day(s), on 2025-05-07.")
     """
-    comprehension  = profile.get("scores", {}).get("comprehension", [])
-    retention      = profile.get("scores", {}).get("retention", [])
-    notes_reviewed = profile.get("notes_reviewed", False)
-    revision_dates = profile.get("revision_dates", {}).get(topic, [])
+    student_topic_id = student_topic["id"]
+    notes_reviewed = student_topic.get("notes_reviewed", False)
     today = current_date.isoformat()
+
+    # Fetch related scores and revision gates using the foreign key
+    scores_res = supabase.table("topic_scores").select("*").eq("student_topic_id", student_topic_id).execute()
+    gates_res = supabase.table("revision_gates").select("*").eq("student_topic_id", student_topic_id).execute()
+    
+    scores = scores_res.data
+    revision_gates = gates_res.data
+
+    comprehension = [s for s in scores if s["score_type"] == "comprehension"]
+    retention = [s for s in scores if s["score_type"] == "retention"]
 
     # Phase 1 — Pre-Test
     if not comprehension:
@@ -279,97 +280,100 @@ def _detect_phase(
         return "post_test", None
 
     # Phase 3 — Schedule generation trigger
-    if len(retention) == 1 and not revision_dates:
+    if len(retention) == 1 and not revision_gates:
         return "schedule_pending", None
 
     # Phase 4 — Revision
-    if revision_dates:
+    if revision_gates:
         # Check for a pending date matching today
-        for entry in revision_dates:
-            if entry["date"] == today and entry["status"] == "pending":
+        for gate in revision_gates:
+            if gate["scheduled_date"] == today and gate["status"] == "locked":
                 return "revision", None
 
         # Check if all dates are completed
-        if all(e["status"] == "completed" for e in revision_dates):
+        if all(g["status"] == "completed" for g in revision_gates):
             return (
                 "series_complete",
                 "You have completed all scheduled revision quizzes for this topic. "
                 "Well done."
             )
 
-        # Find next pending date
-        for entry in revision_dates:
-            if entry["status"] == "pending":
-                target        = date.fromisoformat(entry["date"])
-                today_date = current_date
-                days_remaining = (target - today_date).days
-                return (
-                    "no_quiz_due",
-                    f"No quiz is due today. Your next revision is in "
-                    f"{days_remaining} day(s), on {entry['date']}."
-                )
+        # Find next pending locked date
+        locked_gates = [g for g in revision_gates if g["status"] == "locked"]
+        if locked_gates:
+            locked_gates.sort(key=lambda x: x["scheduled_date"])
+            next_gate = locked_gates[0]
+            target = date.fromisoformat(next_gate["scheduled_date"])
+            days_remaining = (target - current_date).days
+            
+            return (
+                "no_quiz_due",
+                f"No quiz is due today. Your next revision is in "
+                f"{days_remaining} day(s), on {next_gate['scheduled_date']}."
+            )
 
-    # Fallback — should not reach here under normal flow
+    # Fallback
     return (
         "no_quiz_due",
         "No quiz is currently scheduled. Complete the pre-test to begin."
     )
 
-def _is_revision_already_done(profile: dict, topic: str, current_date: date) -> bool:
+def _is_revision_already_done(student_topic_id: str, current_date: date) -> bool:
     """
     Checks if a retention (revision) quiz has already been completed today
-    for the specific topic.
+    for the specific student topic.
     """
-    retention_scores = profile.get("scores", {}).get("retention", [])
-    if not retention_scores:
-        return False
-
     today_str = current_date.isoformat()
     
-    # Check the date of the very last retention attempt
-    last_attempt_date = retention_scores[-1].get("date")
-    
-    return last_attempt_date == today_str
+    # Query the topic_scores table for today's retention score on this topic
+    response = supabase.table("topic_scores") \
+        .select("id") \
+        .eq("student_topic_id", student_topic_id) \
+        .eq("score_type", "retention") \
+        .eq("date", today_str) \
+        .execute()
+        
+    return len(response.data) > 0
 
 # ─────────────────────────────────────────────────────────────────────────────
 # PUBLIC ENTRY POINT
 # ─────────────────────────────────────────────────────────────────────────────
 
 def handle_quiz_request(
-    student_id: str,
-    course:     str,
-    topic:      str,
-    store:      Chroma,
-    llm:        BaseChatModel,
+    user_id: str,
+    course_id: str,
+    topic_id: str,
+    store: SupabaseStore, 
+    llm: Any, 
     simulated_today: str | None = None,
 ) -> dict[str, Any]:
     """
     Parent orchestrator for the adaptive quiz pipeline.
 
-    Loads the learner profile, detects the current phase, applies the
-    notes_reviewed gate, generates the spaced repetition schedule when
-    triggered, and delegates quiz generation to run_quiz_chain with the
-    correct retrieval strategy.
+    Ensures relational records exist, fetches required metadata, detects 
+    the current phase, applies the notes_reviewed gate, generates the spaced 
+    repetition schedule when triggered, and delegates quiz generation.
 
     Returns a response dict in all cases — never raises to the caller.
     The caller inspects response["status"] to determine next action.
 
     Args:
-        student_id (str):          Unique student identifier.
-        course     (str):          Course name, e.g. "Computer Science".
-        topic      (str):          Topic name, e.g. "Sorting Algorithms".
-        store      (Chroma):       Initialised Chroma vector store.
-        llm        (BaseChatModel):Initialised LangChain chat model.
+        user_id         (str): Unique student identifier (UUID).
+        course_id       (str): Course identifier (UUID).
+        topic_id        (str): Topic identifier (UUID).
+        store           (SupabaseStore): Initialised Supabase vector store.
+        llm             (BaseChatModel): Initialised LangChain chat model.
+        simulated_today (str | None): Optional date override for dev testing.
 
     Returns:
         dict: Always contains "status" key. Possible shapes:
 
             Success:
                 {
-                    "status":     "ok",
-                    "phase":      "pre_test | post_test | revision",
-                    "quiz":       { ...10 questions... },
-                    "saved_path": "data/quizzes/student_42_sorting_20250503.json"
+                    "status":  "ok",
+                    "phase":   "pre_test | post_test | revision",
+                    "quiz":    { ...10 questions... },
+                    "quiz_id": "uuid-of-the-saved-quiz-row"
                 }
 
             Blocked (notes not reviewed):
@@ -396,29 +400,10 @@ def handle_quiz_request(
                     "status":  "error",
                     "message": "Descriptive error message."
                 }
-
-    Example:
-        result = handle_quiz_request(
-            student_id = "student_42",
-            course     = "Computer Science",
-            topic      = "Sorting Algorithms",
-            store      = chroma_store,
-            llm        = ollama_llm,
-        )
-
-        if result["status"] == "ok":
-            print(result["phase"])   # "pre_test"
-            quiz = result["quiz"]    # 10 questions
-
-        elif result["status"] == "blocked":
-            print(result["message"])  # "Please read your notes first."
-
-        elif result["status"] == "no_quiz_due":
-            print(result["message"])  # "Next revision in 3 day(s)..."
     """
 
     # ── Input validation ──────────────────────────────────────────────────────
-    for name, val in [("student_id", student_id), ("course", course), ("topic", topic)]:
+    for name, val in [("user_id", user_id), ("course_id", course_id), ("topic_id", topic_id)]:
         if not isinstance(val, str) or not val.strip():
             return {
                 "status":  "error",
@@ -427,8 +412,24 @@ def handle_quiz_request(
 
     print(
         f"[quiz_router] Request — "
-        f"student: '{student_id}', course: '{course}', topic: '{topic}'"
+        f"user_id: '{user_id}', course_id: '{course_id}', topic_id: '{topic_id}'"
     )
+
+    # ── Fetch Names from Database ─────────────────────────────────────────────
+    # We must resolve the IDs to string names for the LLM prompt and retrieval
+    try:
+        course_res = supabase.table("courses").select("name").eq("id", course_id).execute()
+        if not course_res.data:
+            return {"status": "error", "message": f"Course ID '{course_id}' not found."}
+        course_name = course_res.data[0]["name"]
+
+        topic_res = supabase.table("topics").select("title").eq("id", topic_id).execute()
+        if not topic_res.data:
+            return {"status": "error", "message": f"Topic ID '{topic_id}' not found."}
+        topic_title = topic_res.data[0]["title"]
+    except Exception as e:
+         return {"status": "error", "message": f"Failed to fetch course/topic metadata: {e}"}
+
 
     # ── Dev Clock Override ──
     current_date = date.today()
@@ -436,23 +437,20 @@ def handle_quiz_request(
         current_date = date.fromisoformat(simulated_today)
         print(f"[quiz_router] 🕒 DEV MODE: Simulating today as {current_date.isoformat()}")
 
-    # ── Load profile ──────────────────────────────────────────────────────────
+    # ── Ensure relational record ──────────────────────────────────────────────
     try:
-        profile = _load_profile(student_id)
-    except (FileNotFoundError, ValueError) as e:
+        student_topic = _ensure_topic(user_id, topic_id)
+    except Exception as e:
         return {"status": "error", "message": str(e)}
 
-    # Ensure topic structure exists — initialises if first time
-    topic_data = _ensure_topic(profile, topic)
-
     # ── Phase detection ───────────────────────────────────────────────────────
-    phase, message = _detect_phase(profile, topic, current_date)
+    phase, message = _detect_phase(student_topic, current_date)
 
     print(f"[quiz_router] Phase detected: '{phase}'")
 
     # ── Daily Limit Gate (Revision Only) ──────────────────────────────────────
     if phase == "revision":
-        if _is_revision_already_done(profile, topic, current_date):
+        if _is_revision_already_done(student_topic["id"], current_date):
             return {
                 "status": "blocked",
                 "message": (
@@ -466,12 +464,16 @@ def handle_quiz_request(
         return {"status": "blocked", "message": message}
 
     if phase == "no_quiz_due":
-        # Extract next_quiz_date from revision_dates for convenience
-        revision_dates = profile.get("revision_dates", {}).get(topic, [])
-        next_date      = next(
-            (e["date"] for e in revision_dates if e["status"] == "pending"),
-            None,
-        )
+        gates_res = supabase.table("revision_gates") \
+            .select("scheduled_date") \
+            .eq("student_topic_id", student_topic["id"]) \
+            .eq("status", "locked") \
+            .order("scheduled_date") \
+            .limit(1) \
+            .execute()
+            
+        next_date = gates_res.data[0]["scheduled_date"] if gates_res.data else None
+        
         return {
             "status":         "no_quiz_due",
             "message":        message,
@@ -485,14 +487,22 @@ def handle_quiz_request(
     if phase == "schedule_pending":
         print("[quiz_router] Phase 3 triggered — generating revision schedule.")
         schedule = _generate_revision_schedule(anchor=current_date)
-        profile["revision_dates"][topic] = schedule
+        
+        gates_data = [
+            {
+                "student_topic_id": student_topic["id"],
+                "gate_number": idx + 1,
+                "scheduled_date": entry["date"],
+                "status": "locked"
+            }
+            for idx, entry in enumerate(schedule)
+        ]
 
         try:
-            _save_profile(student_id, profile)
-        except IOError as e:
-            return {"status": "error", "message": str(e)}
+            supabase.table("revision_gates").insert(gates_data).execute()
+        except Exception as e:
+            return {"status": "error", "message": f"Failed to save schedule: {e}"}
 
-        # First revision date is tomorrow — no quiz served today
         return {
             "status":  "no_quiz_due",
             "message": (
@@ -504,10 +514,8 @@ def handle_quiz_request(
 
     # ── Phases that serve a quiz: pre_test, post_test, revision ──────────────
 
-    # Determine adaptive retrieval strategy
-    weak_areas = topic_data.get("weak_areas", [])
+    weak_areas = student_topic.get("weak_areas", [])
 
-    # Pre-test and post-test always use broad retrieval
     if phase in ("pre_test", "post_test"):
         weak_areas = []
 
@@ -518,17 +526,16 @@ def handle_quiz_request(
 
     # ── Call quiz chain ───────────────────────────────────────────────────────
     try:
+        # Pass the resolved string names and mapped variables down to the chain
         response = run_quiz_chain(
-            student_id = student_id,
-            course     = course,
-            topic      = topic,
+            student_id = user_id,
+            course     = course_name, 
+            topic      = topic_title, 
             weak_areas = weak_areas,
             store      = store,
             llm        = llm,
         )
-    except ValueError as e:
-        return {"status": "error", "message": str(e)}
-    except RuntimeError as e:
+    except (ValueError, RuntimeError) as e:
         return {"status": "error", "message": str(e)}
     except Exception as e:
         return {
@@ -538,9 +545,10 @@ def handle_quiz_request(
 
     print(f"[quiz_router] Quiz generated successfully for phase '{phase}'.")
 
+    # Return the quiz_id property instead of saved_path
     return {
-        "status":     "ok",
-        "phase":      phase,
-        "quiz":       response.content,
-        "saved_path": str(response.saved_path),
+        "status":  "ok",
+        "phase":   phase,
+        "quiz":    response.content,
+        "quiz_id": response.quiz_id, 
     }
