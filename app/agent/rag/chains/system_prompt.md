@@ -168,12 +168,15 @@ Prefix: /auth | Tag: Authentication
     Used by: notes_chain, quiz_chain
 
 ### 4. Chain Updates
-**quiz_chain.py**
+**quiz_router.py**
 Parent orchestrator for the adaptive quiz pipeline.
 
 Handles phase detection, notes_reviewed gating, spaced repetition schedule
 generation, and adaptive retrieval routing before delegating to run_quiz_chain.
 
+The `handle_quiz_request` function operates as the parent orchestrator for the adaptive quiz pipeline. An orchestrator is a central routing function that manages workflow validation, state detection, and data preparation before delegating execution to specific tools. For example, the wider system never calls `run_quiz_chain` directly; instead, it routes the student's request through this orchestrator. `handle_quiz_request` acts as a strict gatekeeper to verify database records, determine the current learning phase (such as pre-test or revision), enforce daily quiz limits, and check if prerequisite study notes have been reviewed. Only when all logical conditions are safely satisfied does it supply the resolved database metadata and the correct retrieval strategies to the quiz chain for actual question generation.
+
+To maintain a predictable system flow, this orchestrator is designed to never raise raw exceptions back to the caller. It outputs a standardized dictionary that always includes a **"status"** key indicating the definitive result of the workflow. For example, a successful generation returns an `"ok"` status alongside the generated quiz content and its newly saved Supabase `quiz_id`, while intercepted requests return actionable statuses like `"blocked"`, `"no_quiz_due"`, or `"error"` along with clear, human-readable messages. This predictable shape allows the caller to easily inspect the response and determine the immediate next step for the user interface.
 
 
 

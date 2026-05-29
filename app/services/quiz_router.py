@@ -3,28 +3,29 @@ quiz_router.py
 ─────────────────────────────────────────────────────────────────────────────
 Parent orchestrator for the adaptive quiz pipeline.
 
-Handles phase detection, notes_reviewed gating, spaced repetition schedule
-generation, and adaptive retrieval routing before delegating to run_quiz_chain.
+Handles relational record initialization, phase detection, notes_reviewed gating, 
+spaced repetition schedule generation, and adaptive retrieval routing before 
+delegating to run_quiz_chain.
 
-Pipeline phases (detected from learner profile array state):
+Pipeline phases (detected via relational database queries):
 
     Phase 1 — Pre-Test:
-        scores.comprehension is empty.
+        No comprehension scores exist in topic_scores for this student_topic.
         Broad retrieval. No history yet.
 
     Phase 2 — Post-Test:
-        scores.comprehension has exactly 1 entry AND notes_reviewed = True.
+        Exactly 1 comprehension score exists AND notes_reviewed = True in student_topics.
         Broad retrieval. Measures learning gain after notes intervention.
         Blocked if notes_reviewed = False — student must read notes first.
 
     Phase 3 — Schedule Generation:
-        scores.retention has exactly 1 entry AND revision_dates[topic] is empty.
-        Spaced repetition schedule generated and saved now.
+        Exactly 1 retention score exists AND no rows exist in revision_gates.
+        Spaced repetition schedule generated and batch-inserted into revision_gates.
         First revision date is tomorrow — quiz not served immediately.
 
     Phase 4 — Revision Quiz:
-        revision_dates[topic] exists AND today matches a pending date.
-        Adaptive retrieval — targets weak sections only if any exist.
+        revision_gates exist AND today matches a 'locked' scheduled_date.
+        Adaptive retrieval — targets weak sections (from student_topics) only if any exist.
 
 When FastAPI is integrated, wrap handle_quiz_request() in a POST route handler
 inside app/routers/quiz.py with minimal changes.
@@ -34,33 +35,31 @@ Dev usage:
 
     # 1. Standard run (uses current system date)
     result = handle_quiz_request(
-        student_id = "student_42",
-        course     = "Computer Science",
-        topic      = "Sorting Algorithms",
-        store      = chroma_store,
-        llm        = ollama_llm,
+        user_id   = "123e4567-e89b-12d3-a456-426614174000", # UUID
+        course_id = "987f6543-a21b-34c5-d678-901234567000", # UUID
+        topic_id  = "555a1111-b22c-33d4-e555-666677778000", # UUID
+        store     = supabase_store,
+        llm       = ollama_llm,
     )
 
     # 2. Time-travel testing (simulates a future date to test scheduled quizzes)
     result = handle_quiz_request(
-        student_id      = "student_42",
-        course          = "Computer Science",
-        topic           = "Sorting Algorithms",
+        user_id         = "123e4567-e89b-12d3-a456-426614174000",
+        course_id       = "987f6543-a21b-34c5-d678-901234567000",
+        topic_id        = "555a1111-b22c-33d4-e555-666677778000",
         store           = supabase_store,
-        llm             = ollama_llm | gemini_llm,
-        simulated_today = "2026-05-11"  # Optional: ISO date string - YYYY-MM-DD (Year-Month-Day)
+        llm             = gemini_llm,
+        simulated_today = "2026-05-11"  # Optional: ISO date string - YYYY-MM-DD
     )
 
     if result["status"] == "ok":
         quiz = result["quiz"]       # dict — 10 questions
+        quiz_id = result["quiz_id"] # UUID string of saved Supabase record
     else:
-        print(result["message"])    # e.g. "Read your notes first."
+        print(result["message"])    # e.g. "Please complete your study notes first."
 """
 
-import json
-
 from datetime import date, timedelta
-from pathlib import Path
 from typing import Any
 
 from langchain_core.language_models import BaseChatModel
@@ -72,8 +71,6 @@ from app.agent.rag.chains.quiz_chain import run_quiz_chain
 # ─────────────────────────────────────────────────────────────────────────────
 # STORAGE
 # ─────────────────────────────────────────────────────────────────────────────
-
-# _PROFILES_DIR = Path(__file__).parent.parent.parent / "data" / "profiles"
 
 # Spaced repetition intervals in days (anchored to post-test date)
 _REVISION_INTERVALS_DAYS = [1, 3, 7, 14]
@@ -344,7 +341,7 @@ def handle_quiz_request(
     course_id: str,
     topic_id: str,
     store: SupabaseStore, 
-    llm: Any, 
+    llm: BaseChatModel, 
     simulated_today: str | None = None,
 ) -> dict[str, Any]:
     """

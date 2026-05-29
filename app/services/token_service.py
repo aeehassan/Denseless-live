@@ -62,120 +62,85 @@ import json
 import os
 from datetime import datetime, timezone
 from pathlib import Path
+from app.database import supabase
 from typing import Any, Callable
 
-
 # ─────────────────────────────────────────────────────────────────────────────
-# JSON PROFILE STORE (dev only — replaced by Supabase in production)
-#
-# Each student's learner profile is stored as a separate JSON file at:
-#   data/profiles/{student_id}.json
-#
-# This mirrors the multi-user isolation of the Chroma vector store —
-# one file per student, no cross-contamination.
-#
-# TODO: Remove this entire section when Supabase is integrated.
-#       Replace with supabase_client queries in get_tokens_remaining()
-#       and deduct_tokens() below.
+# SUPABASE PROFILE STORE
 # ─────────────────────────────────────────────────────────────────────────────
-
-# Root directory for all learner profile JSON files
-_PROFILES_DIR = Path(__file__).parent.parent.parent / "data" / "profiles"
-
-# Default profile template — matches the agreed learner data structure
-_DEFAULT_PROFILE = {
-    "user_id": "",
-    "learning_pace": "average",
-    "tokens_remaining": 1_000_000,
-    "tokens_used": 0,
-    "token_history": [],  # append-only log of every LLM call
-    "weak_topics": [],
-    "strong_topics": [],
-    "revision_dates": [],
-    "topics": {},
-}
-
-
-def _get_profile_path(student_id: str) -> Path:
-    """Returns the path to a student's JSON profile file."""
-    if not student_id or not student_id.strip():
-        raise ValueError("student_id cannot be empty or whitespace.")
-    return _PROFILES_DIR / f"{student_id}.json"
-
 
 def _load_profile(student_id: str) -> dict:
     """
-    Load a student's JSON profile from disk.
+    Load a student's learner profile from the Supabase database.
 
-    If the profile file does not exist, creates a new one from the
+    If the profile row does not exist, creates a new one from the
     default template with the student_id pre-filled. This mimics
-    the 'create on signup' behaviour that Supabase will handle later.
+    the 'create on signup' behaviour.
 
     Args:
-        student_id: Unique identifier for the student.
+        student_id: Unique identifier for the student (UUID mapping to user_id).
 
     Returns:
-        Dict representing the student's full learner profile.
+        Dict representing the student's learner profile row.
 
     Raises:
-        RuntimeError: If the profile file exists but cannot be read
-                      or contains malformed JSON.
+        RuntimeError: If the database request fails.
     """
-    profile_path = _get_profile_path(student_id)
-
-    # Create the profiles directory if it doesn't exist yet
-    _PROFILES_DIR.mkdir(parents=True, exist_ok=True)
-
-    if not profile_path.exists():
-        # First time this student is seen — create a fresh profile
-        profile = {**_DEFAULT_PROFILE, "user_id": student_id}
-        _save_profile(student_id, profile)
-        print(f"  [token_service] New profile created for student: {student_id}")
-
     try:
-        with open(profile_path, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except json.JSONDecodeError as e:
+        response = supabase.table("learner_profiles").select("*").eq("user_id", student_id).execute()
+
+        if response.data:
+            return response.data[0]
+
+        # First time this student is seen — create a fresh profile
+        print(f"  [token_service] Profile not found. Initialising new profile for student: {student_id}")
+        
+        new_profile = {
+            "user_id": student_id,
+            "learning_pace": "average",
+            "tokens_remaining": 1_000_000,
+            "tokens_used": 0,
+            "strong_topics": [],
+            "weak_topics": []
+        }
+        
+        insert_response = supabase.table("learner_profiles").insert(new_profile).execute()
+        return insert_response.data[0]
+
+    except Exception as e:
         raise RuntimeError(
-            f"Profile file for student '{student_id}' exists but contains "
-            f"malformed JSON. File: {profile_path} | Error: {e}"
-        ) from e
-    except OSError as e:
-        raise RuntimeError(
-            f"Could not read profile file for student '{student_id}'. "
-            f"File: {profile_path} | Error: {e}"
+            f"Could not read or create profile for student '{student_id}'. "
+            f"Error: {e}"
         ) from e
 
 
 def _save_profile(student_id: str, profile: dict) -> None:
     """
-    Persist a student's updated profile dict back to disk as JSON.
+    Persist a student's updated profile dict back to the Supabase database.
 
     Args:
-        student_id: Unique identifier for the student.
-        profile:    The full updated profile dict to save.
+        student_id: Unique identifier for the student (UUID).
+        profile:    The updated profile dict to save.
 
     Raises:
-        RuntimeError: If the file cannot be written due to permission
-                      or disk space issues.
+        RuntimeError: If the database update fails.
     """
-    profile_path = _get_profile_path(student_id)
-    _PROFILES_DIR.mkdir(parents=True, exist_ok=True)
+    # Filter out any nested JSON structures that do not belong in the learner_profiles table
+    valid_columns = ["learning_pace", "tokens_remaining", "tokens_used", "strong_topics", "weak_topics"]
+    update_payload = {k: v for k, v in profile.items() if k in valid_columns}
 
     try:
-        with open(profile_path, "w", encoding="utf-8") as f:
-            json.dump(profile, f, indent=2)
-    except OSError as e:
+        supabase.table("learner_profiles").update(update_payload).eq("user_id", student_id).execute()
+    except Exception as e:
         raise RuntimeError(
-            f"Could not write profile file for student '{student_id}'. "
-            f"File: {profile_path} | Error: {e}"
+            f"Could not update profile row for student '{student_id}'. "
+            f"Error: {e}"
         ) from e
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 # CUSTOM EXCEPTION
 # ─────────────────────────────────────────────────────────────────────────────
-
 
 class InsufficientTokensError(Exception):
     """
@@ -186,51 +151,36 @@ class InsufficientTokensError(Exception):
 
     Example:
         try:
-            result = run_qa_chain(student_id=user["id"], ...)
+            result = run_qa_chain(user_id=user["id"], ...)
         except InsufficientTokensError:
             return templates.TemplateResponse("errors/tokens_exhausted.html", ...)
     """
-
     pass
-
 
 # ─────────────────────────────────────────────────────────────────────────────
 # SUPABASE TOKEN OPERATIONS
 # ─────────────────────────────────────────────────────────────────────────────
 
-
 def get_tokens_remaining(student_id: str) -> int:
     """
-    Fetch the current token balance for a student.
-
-    DEV: Reads from the student's JSON profile file in data/profiles/.
-    TODO: Replace body with Supabase query when database layer is ready:
-              from app.services.supabase_client import supabase
-              response = (
-                  supabase.table("Learner_Profiles")
-                  .select("tokens_remaining")
-                  .eq("student_id", student_id)
-                  .single()
-                  .execute()
-              )
-              return response.data["tokens_remaining"]
+    Fetch the current token balance for a student from the database.
 
     Args:
-        student_id: Unique identifier for the student.
+        student_id: Unique identifier for the student (UUID mapping to user_id).
 
     Returns:
         Integer token balance. Returns 0 if the student profile is
-        not found to fail safely rather than grant unintended access.
+        not found or errors out, failing safely rather than granting access.
 
     Raises:
         ValueError:   If student_id is empty or whitespace.
-        RuntimeError: If the profile file cannot be read or is corrupt.
+        RuntimeError: If the profile row cannot be read.
     """
     if not student_id or not student_id.strip():
         raise ValueError("student_id cannot be empty or whitespace.")
 
-    # ── DEV: JSON file read — replace with Supabase query ────────────────────
     try:
+        # Relies on our previously refactored Supabase helper
         profile = _load_profile(student_id)
         remaining = profile.get("tokens_remaining", 0)
         print(f"  [token_service] Tokens remaining for '{student_id}': {remaining:,}")
@@ -252,38 +202,20 @@ def deduct_tokens(
     chain_name: str,
 ) -> dict:
     """
-    Deduct consumed tokens from a student's balance and log the call.
+    Deduct consumed tokens from a student's database balance and log the call.
 
     Decrements ``tokens_remaining`` and increments ``tokens_used``
-    by ``total_tokens``, preserving the invariant:
-        tokens_remaining + tokens_used = 1,000,000
+    by ``total_tokens`` in the learner_profiles table.
 
-    Appends a full record to ``token_history`` capturing the input/output
-    breakdown, the chain that triggered the call, and a UTC timestamp.
-    This provides a complete audit trail of every LLM call per student.
-
-    DEV: Reads and writes the student's JSON profile file in data/profiles/.
-    TODO: Replace body with a Supabase atomic RPC when database layer is ready:
-              from app.services.supabase_client import supabase
-              supabase.rpc("deduct_student_tokens", {
-                  "p_student_id":   student_id,
-                  "p_input_tokens": input_tokens,
-                  "p_output_tokens": output_tokens,
-                  "p_total_tokens": total_tokens,
-                  "p_chain_name":   chain_name,
-              }).execute()
-          Note: In Supabase, token_history becomes a dedicated Token_History
-          table (not a JSON column) so it can be queried efficiently at scale.
-          See project documentation for the full schema.
+    Inserts a full record into the token_history table capturing the input/output
+    breakdown and the chain that triggered the call.
 
     Args:
-        student_id:    Unique identifier for the student.
+        student_id:    Unique identifier for the student (UUID).
         input_tokens:  Tokens consumed by the prompt sent to the model.
         output_tokens: Tokens consumed by the model's response.
-        total_tokens:  input_tokens + output_tokens. This is the amount
-                       deducted from tokens_remaining.
+        total_tokens:  input_tokens + output_tokens. Deducted from tokens_remaining.
         chain_name:    Name of the chain function that triggered this call.
-                       Retrieved from chain_func.__name__ in token_guard.
 
     Returns:
         Dict with updated balances:
@@ -295,7 +227,7 @@ def deduct_tokens(
 
     Raises:
         ValueError:   If student_id is empty or any token count is negative.
-        RuntimeError: If the profile file cannot be read or written.
+        RuntimeError: If the database cannot be updated or written to.
     """
     if not student_id or not student_id.strip():
         raise ValueError("student_id cannot be empty or whitespace.")
@@ -306,36 +238,42 @@ def deduct_tokens(
             f"Got input={input_tokens}, output={output_tokens}, total={total_tokens}."
         )
 
-    # ── DEV: JSON file update — replace with Supabase RPC ────────────────────
     try:
+        # 1. Fetch current balances
         profile = _load_profile(student_id)
 
-        # Update flat balance fields in memory then write once
-        profile["tokens_remaining"] = max(0, profile["tokens_remaining"] - total_tokens)
-        profile["tokens_used"] = profile.get("tokens_used", 0) + total_tokens
+        # 2. Calculate new flat balance fields
+        new_remaining = max(0, profile.get("tokens_remaining", 0) - total_tokens)
+        new_used = profile.get("tokens_used", 0) + total_tokens
 
-        # Append this call's full breakdown to the history list
+        # 3. Save updated balances to learner_profiles
+        updated_balances = {
+            "tokens_remaining": new_remaining,
+            "tokens_used": new_used
+        }
+        _save_profile(student_id, updated_balances)
+
+        # 4. Insert the history entry into the token_history table
         history_entry = {
+            "user_id": student_id,
             "input_tokens": input_tokens,
             "output_tokens": output_tokens,
             "total_tokens": total_tokens,
-            "chain": chain_name,
-            "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S"),
+            "chain": chain_name
+            # created_at is handled automatically by the Supabase DEFAULT now()
         }
-        profile.setdefault("token_history", []).append(history_entry)
-
-        _save_profile(student_id, profile)
+        supabase.table("token_history").insert(history_entry).execute()
 
         print(
             f"  [token_service] Deducted {total_tokens:,} tokens — "
             f"student: '{student_id}' | chain: {chain_name} | "
             f"in: {input_tokens:,} | out: {output_tokens:,} | "
-            f"remaining: {profile['tokens_remaining']:,}"
+            f"remaining: {new_remaining:,}"
         )
 
         return {
-            "tokens_remaining": profile["tokens_remaining"],
-            "tokens_used": profile["tokens_used"],
+            "tokens_remaining": new_remaining,
+            "tokens_used": new_used,
             "tokens_this_call": total_tokens,
         }
 
@@ -351,7 +289,6 @@ def deduct_tokens(
 # TOKEN GUARD DECORATOR
 # ─────────────────────────────────────────────────────────────────────────────
 
-
 def token_guard(chain_func: Callable) -> Callable:
     """
     Decorator — enforces the token economy around every LLM chain call.
@@ -361,7 +298,7 @@ def token_guard(chain_func: Callable) -> Callable:
         2. Block the call and raise InsufficientTokensError if balance is 0
         3. Run the chain if tokens are available
         4. Read the exact token count from the model's response metadata
-        5. Deduct tokens and log the transaction
+        5. Deduct tokens and log the transaction via Supabase
 
     The wrapped function must:
         - Accept ``student_id`` as its FIRST positional or keyword argument
@@ -375,7 +312,7 @@ def token_guard(chain_func: Callable) -> Callable:
         from app.services.token_service import token_guard
 
         @token_guard
-        def run_qa_chain(student_id: str, query: str, store: Chroma):
+        def run_qa_chain(student_id: str, query: str, store: SupabaseStore):
             # ... build and invoke chain ...
             return chain.invoke({"query": query, "context": chunks})
 
@@ -399,9 +336,9 @@ def token_guard(chain_func: Callable) -> Callable:
     LangChain populates ``usage_metadata`` on every LLM response:
 
         response.usage_metadata = {
-            "input_tokens":  int,   ← tokens in the prompt
-            "output_tokens": int,   ← tokens in the response
-            "total_tokens":  int,   ← input + output (what we deduct)
+            "input_tokens":  int,  ← tokens in the prompt
+            "output_tokens": int,  ← tokens in the response
+            "total_tokens":  int,  ← input + output (what we deduct)
         }
 
     We deduct ``total_tokens`` — the true cost of the call.
@@ -441,6 +378,7 @@ def token_guard(chain_func: Callable) -> Callable:
         response = chain_func(student_id, *args, **kwargs)
 
         # ── Step 3: Extract token count from response metadata ────────────────
+        # Look for the usage metadata structure LangChain attaches
         usage = getattr(response, "usage_metadata", None)
 
         if usage is None:
