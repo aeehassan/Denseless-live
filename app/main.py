@@ -25,7 +25,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from dotenv import load_dotenv
 
-from app.routers import auth, library
+from app.routers import auth, library, workspace
 
 # ── Load environment variables from .env ─────────────────────────
 load_dotenv()
@@ -72,9 +72,9 @@ app.add_middleware(
  
 app.include_router(auth.router)
 app.include_router(library.router) 
+app.include_router(workspace.router)
  
 # Coming next (added per UI screen):
-# app.include_router(courses.router)
 # app.include_router(topics.router)
 # app.include_router(notes.router)
 # app.include_router(quiz.router)

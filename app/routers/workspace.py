@@ -31,12 +31,6 @@ Endpoints
              Send a student message → receive AI answer.
              Router appends the human message BEFORE the chain runs;
              the chain appends the assistant message and updates STM.
-──────────────────────────────────────────────────────────────────────────────
-⚠ TODO before building the next chain router:
-  Extract _get_llm()         → app/utils/llm.py
-  Extract _write_token_history() → app/utils/token_tracking.py
-  Both are currently duplicated from library.py.
-──────────────────────────────────────────────────────────────────────────────
 """
 
 import logging
@@ -47,7 +41,7 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.database import supabase
-from app.dependencies import get_current_user
+from app.dependencies import get_current_user, get_llm
 from app.schemas.common import SuccessResponse
 from app.schemas.workspace import (
     WorkspaceContextResponse,
@@ -62,7 +56,7 @@ from app.schemas.workspace import (
     SendMessageResponse,
     MarkReviewedResponse,
 )
-from app.agent.rag.ingestion.embeddings import get_embedder
+from app.agent.rag.ingestion.embeddings import get_embedding_model
 from app.agent.rag.ingestion.vector_store import get_vector_store
 from app.agent.rag.chains.qa_chain import run_qa_chain
 
@@ -70,23 +64,9 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/workspace", tags=["AI Workspace"])
 
-STORAGE_BUCKET    = "materials"
+STORAGE_BUCKET    = "notes"
+# a temporary URL that grants read-only access to a specific PDF for exactly 2 hours.
 SIGNED_URL_EXPIRY = 7200   # 2 hours — frontend refreshes via /pdf/{note_type}
-
-
-# ─── LLM factory (duplicate of library.py — extract to app/utils/llm.py) ─────
-
-def _get_llm():
-    import os
-    if os.getenv("APP_ENV", "dev") == "prod":
-        from langchain_google_genai import ChatGoogleGenerativeAI
-        return ChatGoogleGenerativeAI(
-            model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash"),
-            google_api_key=os.getenv("GEMINI_API_KEY"),
-            temperature=0.3,
-        )
-    from langchain_ollama import ChatOllama
-    return ChatOllama(model=os.getenv("OLLAMA_MODEL", "llama3"))
 
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -164,47 +144,6 @@ def _extract_answer(response) -> str:
                 return str(response[key])
     return str(response)
 
-
-def _write_token_history(user_id: str, chain: str, usage: dict) -> None:
-    """
-    Insert a token_history row and decrement learner_profiles.tokens_remaining.
-    Both operations are best-effort — logged on failure, never raised to the caller.
-    (Duplicate of library.py — extract to app/utils/token_tracking.py.)
-    """
-    input_tokens  = usage.get("input_tokens",  0)
-    output_tokens = usage.get("output_tokens", 0)
-    total_tokens  = usage.get("total_tokens",  input_tokens + output_tokens)
-
-    try:
-        supabase.table("token_history").insert({
-            "user_id":       user_id,
-            "chain":         chain,
-            "input_tokens":  input_tokens,
-            "output_tokens": output_tokens,
-            "total_tokens":  total_tokens,
-        }).execute()
-    except Exception as exc:
-        logger.error("token_history insert failed — user %s chain %s: %s", user_id, chain, exc)
-
-    try:
-        profile = (
-            supabase.table("learner_profiles")
-            .select("tokens_remaining, tokens_used")
-            .eq("user_id", user_id)
-            .limit(1)
-            .execute()
-        )
-        if profile.data:
-            p = profile.data[0]
-            supabase.table("learner_profiles").update({
-                "tokens_remaining": max(0, (p["tokens_remaining"] or 0) - total_tokens),
-                "tokens_used":      (p["tokens_used"] or 0) + total_tokens,
-                "updated_at":       datetime.now(timezone.utc).isoformat(),
-            }).eq("user_id", user_id).execute()
-    except Exception as exc:
-        logger.error("Token deduction failed — user %s: %s", user_id, exc)
-
-
 # ══════════════════════════════════════════════════════════════════════════════
 # WORKSPACE CONTEXT
 # ══════════════════════════════════════════════════════════════════════════════
@@ -280,6 +219,10 @@ def get_workspace_context(
     # This creates the row silently if it's the student's first visit to this
     # topic's workspace. notes_reviewed stays False until they explicitly
     # call /mark-notes-reviewed.
+    # 
+    # If it is the student's first time opening this topic's workspace, the database 
+    # creates a new row. If they have visited before, it simply refreshes the updated_at
+    # timestamp while leaving the rest of the row alone.
     try:
         supabase.table("student_topics").upsert(
             {
@@ -505,7 +448,6 @@ def get_conversation(
         ChatMessage(
             role      = m.get("role", "human"),
             content   = m.get("content", ""),
-            timestamp = m.get("timestamp"),
         )
         for m in (chat.get("messages") or [])
     ]
@@ -536,6 +478,33 @@ def delete_conversation(
 
 # ══════════════════════════════════════════════════════════════════════════════
 # MESSAGING  — the core AI interaction
+# 
+# Human-AI chatting -> Optimistic UI updating
+# 
+# The Frontend/Backend Dance (How to Build It)
+# Here is exactly how your Vanilla JS will interact with this endpoint to create that seamless chat experience:
+
+# 1. The Initial Load (GET): When the user clicks a conversation, your frontend fetches the chat history 
+# (GET /workspace/{topic_id}/conversations/{chat_id}) and renders the existing message bubbles.
+
+# 2. The Optimistic Update (UI Only): The user types a prompt and hits send. Before the fetch request 
+# even finishes, your JavaScript immediately creates two new DOM elements:
+
+#   A purple "You" bubble containing their prompt.
+
+#   A gray "Denseless AI" bubble containing a loading state (like your "..." or a CSS spinner).
+
+#   Note: You also automatically scroll the chat container to the bottom here.
+
+# 3. The Network Call (POST): In the background, JavaScript sends the 
+# POST /workspace/{topic_id}/conversations/{chat_id}/message request to the endpoint you just wrote.
+
+# 4. The Resolution: * Success: When the backend returns the 200 OK response with the answer string, 
+# your JavaScript selects that temporary "..." bubble and injects the AI's actual response text.
+
+#   Failure: If the backend returns a 500 error (or a 402 for tokens), your JS removes the "..." 
+#   bubble and perhaps appends a red system message saying, "Message failed to send."
+# 
 # ══════════════════════════════════════════════════════════════════════════════
 
 @router.post(
@@ -601,9 +570,9 @@ def send_message(
     }).eq("id", str(chat_id)).execute()
 
     # ── 4. Run the QA chain ───────────────────────────────────────────────────
-    embedder = get_embedder()
+    embedder = get_embedding_model()
     store    = get_vector_store(user_id, embedder)
-    llm      = _get_llm()
+    llm      = get_llm()
 
     try:
         response = run_qa_chain(
@@ -631,17 +600,8 @@ def send_message(
 
     # ── 6. Extract answer + write token history ───────────────────────────────
     answer = _extract_answer(response)
-    usage  = getattr(response, "usage_metadata", None) or {}
-    _write_token_history(user_id, "qa_chain", usage)
-
-    input_tokens  = usage.get("input_tokens",  0)
-    output_tokens = usage.get("output_tokens", 0)
-    total_tokens  = usage.get("total_tokens",  input_tokens + output_tokens)
 
     return SendMessageResponse(
         chat_id       = chat_id,
         answer        = answer,
-        input_tokens  = input_tokens,
-        output_tokens = output_tokens,
-        total_tokens  = total_tokens,
     )

@@ -27,7 +27,7 @@ class ConversationSummary(BaseModel):
     created_at: datetime
     updated_at: Optional[datetime] = None
 
-
+# Correct
 class WorkspaceContextResponse(BaseModel):
     """Everything the workspace page needs on first load."""
     topic_id:         UUID
@@ -79,7 +79,6 @@ class ConversationResponse(BaseModel):
 class ChatMessage(BaseModel):
     role:      str              # "human" | "assistant"
     content:   str
-    timestamp: Optional[str] = None
 
 
 class ConversationHistoryResponse(BaseModel):
@@ -103,6 +102,3 @@ class SendMessageRequest(BaseModel):
 class SendMessageResponse(BaseModel):
     chat_id:       UUID
     answer:        str
-    input_tokens:  int
-    output_tokens: int
-    total_tokens:  int
