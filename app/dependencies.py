@@ -17,8 +17,10 @@ require_paid      → paid users only — raises 403 for testers
 ─────────────────────────────────────────────────────────────────────────────
 """
 
+import os
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from langchain_core.language_models import BaseChatModel
 from jose import JWTError
 
 from app.core.security import decode_access_token
@@ -87,3 +89,19 @@ def require_paid(current_user: dict = Depends(get_current_user)) -> dict:
             detail="This feature requires a paid account. Please upgrade to continue.",
         )
     return current_user
+
+def get_llm() -> BaseChatModel:
+    """Return the correct LLM for the current environment."""
+    # When using vertex, it uses google cloud authentication by default
+    # instead of the standard gemini api key. I'll forcibly auth with key
+    env = os.environ.get("LLM_PROVIDER")
+    if env == "gemini":
+        from langchain_google_genai import ChatGoogleGenerativeAI
+        return ChatGoogleGenerativeAI(
+            model="gemini-2.5-flash",
+            project=os.environ.get("GCP_PROJECT_ID"),
+            location=os.environ.get("GCP_LOCATION"),
+            vertexai=True,
+        )
+    from langchain_ollama import ChatOllama
+    return ChatOllama(model=os.environ.get("LLM_MODEL"))

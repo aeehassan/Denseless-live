@@ -121,6 +121,7 @@
 
 import uuid
 import numpy as np
+from numpy.typing import NDArray
 from typing import List
 
 from langchain_community.embeddings import HuggingFaceEmbeddings
@@ -213,7 +214,7 @@ def get_supabase_store(
 
 def add_documents_to_supabase(
     store: SupabaseStore,
-    embeddings: np.ndarray,
+    embeddings: list[list[float]] | NDArray[np.float64],
     documents: List[Document],
     condensed: bool,
     course: str,
@@ -243,7 +244,7 @@ def add_documents_to_supabase(
 
     Args:
         store:      Student-scoped SupabaseStore (from get_supabase_store).
-        embeddings: Numpy array of embeddings, one per document (shape N×768).
+        embeddings: Numpy array of embeddings, one per document (shape N×384).
         documents:  List of chunked Document objects from data_ingestion.py.
         condensed:  True if these are condensed notes chunks; False for originals.
         course:     Course name — stored in metadata and used for dedup scoping.
@@ -332,13 +333,16 @@ def add_documents_to_supabase(
         metadata["doc_index"] = i
         metadata["content_length"] = len(doc.page_content)
 
+        # Safely handle both standard lists and Numpy arrays for embeddings
+        safe_embedding = embedding.tolist() if hasattr(embedding, "tolist") else embedding
+
         rows.append(
             {
                 "id": str(uuid.uuid4()),
                 "note_id": note_id,
                 "user_id": student_id,
                 "content": doc.page_content,
-                "embedding": embedding.tolist(),  # ndarray → Python list for pgvector
+                "embedding": safe_embedding,  
                 "chunk_index": i,
                 "metadata": metadata,
             }
@@ -475,9 +479,9 @@ def fetch_all_documents(
     Fetch every document chunk for a student's course + topic without ranking.
 
     Used by get_topic_chunks() in retriever.py to perform a full sweep of the
-    student's material before grouping into sections. Returns both original and
-    condensed chunks (no condensed filter) — this mirrors get_topic_chunks()'s
-    existing behaviour where all content is fetched for notes and quiz chains.
+    student's material before grouping into sections. Returns only original — 
+    this mirrors get_topic_chunks()'s existing behaviour where all content is 
+    fetched for notes and quiz chains.
 
     No similarity scoring — results are ordered by chunk_index (ingestion order).
 
@@ -500,6 +504,7 @@ def fetch_all_documents(
                 "filter_user_id": store.student_id,
                 "filter_course": course,
                 "filter_topic": topic,
+                "filter_condensed": False,
             },
         ).execute()
 

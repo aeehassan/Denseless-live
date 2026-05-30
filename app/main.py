@@ -25,7 +25,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from dotenv import load_dotenv
 
-from app.routers import auth
+from app.routers import auth, library
 
 # ── Load environment variables from .env ─────────────────────────
 load_dotenv()
@@ -71,6 +71,7 @@ app.add_middleware(
 # Each UI screen gets its own router registered here as we build them out.
  
 app.include_router(auth.router)
+app.include_router(library.router) 
  
 # Coming next (added per UI screen):
 # app.include_router(courses.router)
