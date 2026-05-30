@@ -649,6 +649,7 @@ async def generate_topic_notes(
         )
     except Exception as exc:
         logger.error("Notes chain failed for topic %s: %s", topic_id, exc)
+        
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to generate condensed notes. Please try again later.",
@@ -759,4 +760,71 @@ async def regenerate_topic_notes(
         success=True,
         message=f"Notes successfully regenerated for a {current_pace} learning pace.",
         data=chain_response.get("usage_metadata"),
+    )
+
+
+@router.get(
+    "/courses/{course_id}/topics/{topic_id}/study",
+    response_model=SuccessResponse,
+)
+def get_study_workspace_data(
+    course_id: UUID,
+    topic_id: UUID,
+    current_user: dict = Depends(get_current_user),
+):
+    # 1. Extract user_id from the authenticated session
+    user_id = current_user["user_id"]
+
+    # 2. Verify ownership of the course and topic
+    topic_resp = (
+        supabase.table("topics")
+        .select("id, title")
+        .eq("id", str(topic_id))
+        .eq("course_id", str(course_id))
+        .eq("user_id", user_id)
+        .execute()
+    )
+    
+    if not topic_resp.data:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, 
+            detail="Topic not found."
+        )
+        
+    topic_title = topic_resp.data[0]["title"]
+
+    # 3. Fetch both the original and condensed notes for this topic
+    # Using your notes schema which tracks type as either 'original' or 'condensed'
+    notes_resp = (
+        supabase.table("notes")
+        .select("type, storage_path")
+        .eq("topic_id", str(topic_id))
+        .eq("user_id", user_id)
+        .execute()
+    )
+
+    notes_data = notes_resp.data or []
+    
+    # 4. Extract paths
+    original_path = next((note["storage_path"] for note in notes_data if note["type"] == "original"), None)
+    condensed_path = next((note["storage_path"] for note in notes_data if note["type"] == "condensed"), None)
+
+    # 5. The core rule: Block entry if AI notes haven't been generated
+    if not condensed_path:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot enter the study workspace. Please generate AI notes for this topic first."
+        )
+
+    # 6. Return the data to the frontend so it can initialize the AI Workspace UI
+    return SuccessResponse(
+        success=True,
+        message=f"Workspace data retrieved successfully for '{topic_title}'.",
+        data={
+            "topic_id": str(topic_id),
+            "topic_title": topic_title,
+            "original_pdf_url": original_path,
+            "condensed_pdf_url": condensed_path,
+            "workspace_url": f"/workspace/{topic_id}" # Optional: URL for your frontend router to consume
+        }
     )
