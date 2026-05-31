@@ -3,7 +3,7 @@ Pydantic schemas for the Library router (Courses + Topics).
 """
 
 from pydantic import BaseModel, Field
-from typing import List
+from typing import List 
 from datetime import datetime
 from uuid import UUID
 
@@ -54,6 +54,7 @@ class CreateTopicResponse(BaseModel):
     note_id: UUID       # notes row created for the ingested original PDF
     chunks_added: int
     created_at: datetime
+    requires_pretest: bool = False
 
 
 class GenerateNotesResponse(BaseModel):

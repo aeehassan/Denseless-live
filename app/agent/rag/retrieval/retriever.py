@@ -20,7 +20,7 @@ Page Limit:
 
 Backend Agnostic:
   Both functions call query_store() or the fetch helpers from vector_store.py
-  exclusively. They never call query_supabase() directly.
+  exclusively. They never call query_store() directly.
   Switching backends only requires changes in vector_store.py.
 
 Usage:

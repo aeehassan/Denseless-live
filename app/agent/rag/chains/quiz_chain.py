@@ -46,7 +46,7 @@ logging.basicConfig(level=logging.INFO)
 # RATE-LIMIT CONFIGURATION
 # ─────────────────────────────────────────────────────────────────────────────
 
-USE_GEMINI: bool = False
+USE_GEMINI: bool = True
 
 _REQUEST_DELAY_SECONDS = 5
 _RPM_BACKOFF_SECONDS = [15, 30, 60]
@@ -215,7 +215,6 @@ def _get_weak_area_chunks(
                 course=course,
                 topic=topic,
                 section=section,
-                k=20,
             )
             print(f"[quiz_chain] Section '{section}': {len(results)} chunk(s) fetched.")
             all_chunks.extend(results)
@@ -507,23 +506,20 @@ def _save_quiz_to_supabase(
         # full section-level granularity in eval_chain's weakest-link logic.
         rows = [
             {
-                "quiz_id":        quiz_id,
-                "level":          q["level"],
-                "question":       q["question"],
-                "model_answer":   q["model_answer"],
+                "quiz_id": quiz_id,
+                "level": q["level"],
+                "question": q["question"],
+                "model_answer": q["model_answer"],
                 "student_answer": None,
-                "score":          None,
-                "explanation":    None,
-                "source_pages":   q.get("source_pages", []),
+                "score": None,
+                "explanation": None,
+                "source_pages": q.get("source_pages", []),
+                "section": q["section"],
             }
             for q in quiz["questions"]
         ]
 
-        questions_result = (
-            supabase.table("quiz_questions")
-            .insert(rows)
-            .execute()
-        )
+        questions_result = supabase.table("quiz_questions").insert(rows).execute()
 
         if not questions_result.data:
             raise RuntimeError(
@@ -531,9 +527,7 @@ def _save_quiz_to_supabase(
                 f"Insert returned no data."
             )
 
-        print(
-            f"[quiz_chain] → {len(rows)} question(s) inserted for quiz '{quiz_id}'."
-        )
+        print(f"[quiz_chain] → {len(rows)} question(s) inserted for quiz '{quiz_id}'.")
         return quiz_id
 
     except Exception as e:
@@ -577,7 +571,7 @@ class _SyntheticResponse:
 def _call_quiz_llm(
     llm: BaseChatModel,
     prompt: str,
- ) -> tuple[dict, dict]:
+) -> tuple[dict, dict]:
     """
     Invokes the LLM with nested retry logic for parse failures and rate limits.
 
@@ -699,7 +693,7 @@ def run_quiz_chain(
     weak_areas: list[str],  # empty list = broad retrieval (pre-test / no history)
     store: SupabaseStore,
     llm: BaseChatModel,
- ) -> Any:
+) -> Any:
     """
     Generates a 10-question, three-level assessment quiz grounded in retrieved
     course material for the given student, course, and topic.

@@ -15,7 +15,7 @@
 # Dashboard → SQL Editor → New query → paste → Run
 # ─────────────────────────────────────────────────────────────────────────────
 #
-# 1. SIMILARITY SEARCH  (used by query_supabase)
+# 1. SIMILARITY SEARCH  (used by query_store)
 # ──────────────────────────────────────────────
 # CREATE OR REPLACE FUNCTION match_document_chunks(
 #   query_embedding   vector(768),
@@ -165,7 +165,7 @@ class SupabaseStore:
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-def get_supabase_store(
+def get_vector_store(
     student_id: str,
     embedder: HuggingFaceEmbeddings,
 ) -> SupabaseStore:
@@ -243,7 +243,7 @@ def add_documents_to_supabase(
         a valid note_id created before this call.
 
     Args:
-        store:      Student-scoped SupabaseStore (from get_supabase_store).
+        store:      Student-scoped SupabaseStore (from get_vector_store).
         embeddings: Numpy array of embeddings, one per document (shape N×384).
         documents:  List of chunked Document objects from data_ingestion.py.
         condensed:  True if these are condensed notes chunks; False for originals.
@@ -372,7 +372,7 @@ def add_documents_to_supabase(
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-def query_supabase(
+def query_store(
     store: SupabaseStore,
     query: str,
     top_k: int = 5,
@@ -527,22 +527,27 @@ def fetch_all_documents(
 
 
 def fetch_section_documents(
-    store: SupabaseStore,
+    store: 'SupabaseStore',
+    course: str,
+    topic: str,
     section: str,
 ) -> List[Document]:
     """
-    Fetch all chunks tagged with a given section name for a student.
+    Fetch all chunks tagged with a given section name for a specific student, 
+    course, and topic.
 
     Used by _expand_with_section_context() in retriever.py to pull all
     sibling chunks that share the same section heading as the initial
     seed results. This enriches the LLM context with the full section
     rather than just the matched fragment.
 
-    No condensed filter is applied — matches the original _expand_with_section_context
-    behaviour where all chunks in a section are fetched regardless of condensed status.
+    No condensed filter is applied — matches the original behaviour where 
+    all chunks in a section are fetched regardless of condensed status.
 
     Args:
         store:   Student-scoped SupabaseStore.
+        course:  Course name to filter on.
+        topic:   Topic name to filter on.
         section: Section name from metadata (metadata->>'section').
 
     Returns:
@@ -557,6 +562,8 @@ def fetch_section_documents(
             "fetch_section_chunks",
             {
                 "filter_user_id": store.student_id,
+                "filter_course": course,
+                "filter_topic": topic,
                 "filter_section": section,
             },
         ).execute()
@@ -575,70 +582,5 @@ def fetch_section_documents(
     except Exception as e:
         raise RuntimeError(
             f"fetch_section_documents failed for student='{store.student_id}', "
-            f"section='{section}'. | Error: {e}"
+            f"course='{course}', topic='{topic}', section='{section}'. | Error: {e}"
         ) from e
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# SECTION 4 — FACTORIES
-# ─────────────────────────────────────────────────────────────────────────────
-
-
-def query_store(
-    store: SupabaseStore,
-    query: str,
-    top_k: int = 5,
-    score_threshold: float = 0.5,
-    course: str | None = None,
-    topic: str | None = None,
-    condensed: bool = False,
-) -> List[Document]:
-    """
-    Single query entry point used exclusively by retriever.py.
-
-    Retriever.py never calls query_supabase() directly — only this function.
-    This preserves the original design where retriever.py is backend-agnostic
-    and any backend change is isolated to vector_store.py.
-
-    Args:
-        store:           Student-scoped SupabaseStore.
-        query:           The question or topic string to search for.
-        top_k:           Number of most relevant chunks to return.
-        score_threshold: Minimum relevance score for a chunk to pass.
-        course:          Optional course filter.
-        topic:           Optional topic filter.
-        condensed:       If True, search condensed notes only.
-
-    Returns:
-        List of relevant Document objects with full metadata.
-    """
-    return query_supabase(
-        store=store,
-        query=query,
-        top_k=top_k,
-        score_threshold=score_threshold,
-        course=course,
-        topic=topic,
-        condensed=condensed,
-    )
-
-
-def get_vector_store(
-    student_id: str,
-    embedder: HuggingFaceEmbeddings,
-) -> SupabaseStore:
-    """
-    Single store initialisation entry point used by routers and chains.
-
-    Chains and routers never call get_supabase_store() directly — only this
-    function. Keeps the backend swap transparent to all callers.
-
-    Args:
-        student_id: Unique identifier for the student.
-        embedder:   Initialised embedding model instance.
-
-    Returns:
-        Initialised, student-scoped SupabaseStore.
-    """
-    print(f"Vector store backend: 'supabase' | student: '{student_id}'")
-    return get_supabase_store(student_id=student_id, embedder=embedder)

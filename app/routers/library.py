@@ -522,6 +522,8 @@ async def create_topic(
             ),
         )
 
+
+    requires_pretest = (role == "tester")
     return CreateTopicResponse(
         id=topic_row["id"],
         course_id=course_id,
@@ -529,7 +531,29 @@ async def create_topic(
         note_id=note_id,
         chunks_added=len(documents),
         created_at=topic_row["created_at"],
+        requires_pretest=requires_pretest,
     )
+
+    # 
+    # // Example frontend fetch call handling the topic creation
+    # to redirect to quizzes pretest
+    # async function uploadAndCreateTopic(file, courseId) {
+    #     // ... [your fetch request logic] ...
+        
+    #     const data = await response.json();
+
+    #     if (response.ok) {
+    #         // Check the flag we just added!
+    #         if (data.requires_pretest) {
+    #             // It's a tester! Route them to the Quiz UI to take the Pre-Test
+    #             window.location.href = `/quizzes/${data.id}?phase=pre_test`; 
+    #         } else {
+    #             // It's a normal paid user. Route them to the standard AI Workspace
+    #             window.location.href = `/workspace/${data.id}`;
+    #         }
+    #     }
+    # }
+    # #
 
 
 @router.delete(

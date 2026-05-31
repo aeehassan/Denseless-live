@@ -69,7 +69,7 @@ logging.basicConfig(level=logging.INFO)
 # MODULE-LEVEL CONFIG
 # ─────────────────────────────────────────────────────────────────────────────
 
-USE_GEMINI: bool = False
+USE_GEMINI: bool = True
 
 _REQUEST_DELAY_SECONDS: int = 5
 _RPM_BACKOFF_SECONDS: list[int] = [15, 30, 60]

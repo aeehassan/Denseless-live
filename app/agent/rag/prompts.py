@@ -563,7 +563,8 @@ Deep:
 ─────────────────────────────────────────────────────────────────────────────
 OUTPUT FORMAT:
 ─────────────────────────────────────────────────────────────────────────────
-
+When assigning a level to a question, you must output EXACTLY ONE of the following strings: "surface", "conceptual", or "deep". 
+Do NOT output "surface | conceptual | deep".
 Return ONLY a valid JSON object. No preamble, no explanation, no markdown.
 
 {{

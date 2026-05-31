@@ -272,7 +272,7 @@ def _update_profile_in_supabase(
     new_strong_sections: set,
     quiz_phase: str,
     total_score: float,
-    session_feedback: str,
+    # session_feedback: str,
     today: str,
 ) -> None:
     """
@@ -299,7 +299,6 @@ def _update_profile_in_supabase(
     """
     try:
         # ── 1 — Upsert student_topics ─────────────────────────────────────────
-        # UNIQUE(user_id, topic_id) makes this safe to upsert on conflict.
         st_result = (
             supabase.table("student_topics")
             .upsert(
@@ -312,10 +311,11 @@ def _update_profile_in_supabase(
                 },
                 on_conflict="user_id,topic_id",
             )
+            .select() # <-- FIX 1: Explicitly demand the row back
             .execute()
         )
 
-        if not st_result.data:
+        if not st_result or not st_result.data:
             raise RuntimeError(
                 f"student_topics upsert returned no data for student '{student_id}', "
                 f"topic '{topic_id}'."
@@ -328,11 +328,6 @@ def _update_profile_in_supabase(
         )
 
         # ── 2 — Insert topic_scores ───────────────────────────────────────────
-        # Attempt numbers mirror the old profile schema exactly:
-        #   pre_test  → comprehension attempt 0
-        #   post_test → comprehension attempt 1  +  retention attempt 0
-        #   revision  → retention attempt = count of existing retention rows
-
         if quiz_phase == "pre_test":
             supabase.table("topic_scores").insert(
                 {
@@ -355,22 +350,14 @@ def _update_profile_in_supabase(
                         "score":            total_score,
                         "date":             today,
                     },
-                    {
-                        "student_topic_id": student_topic_id,
-                        "score_type":       "retention",
-                        "attempt_number":   0,
-                        "score":            total_score,
-                        "date":             today,
-                    },
                 ]
             ).execute()
             print(
                 f"[eval_chain] Post-test score → "
-                f"comprehension (attempt 1) + retention (attempt 0)."
+                f"comprehension (attempt 1)"
             )
 
         elif quiz_phase == "revision":
-            # Count existing retention rows to determine next attempt number.
             count_result = (
                 supabase.table("topic_scores")
                 .select("id", count="exact")
@@ -378,7 +365,8 @@ def _update_profile_in_supabase(
                 .eq("score_type", "retention")
                 .execute()
             )
-            retention_attempt = count_result.count or 0
+            # Add +1 so the very first revision correctly starts at attempt 1
+            retention_attempt = (count_result.count or 0) + 1
 
             supabase.table("topic_scores").insert(
                 {
@@ -394,24 +382,25 @@ def _update_profile_in_supabase(
                 f"retention (attempt {retention_attempt})."
             )
 
-        # ── 3 — Mark revision gate completed (non-fatal if no gate today) ─────
+        # ── 3 — Mark revision gate completed ──────────────────────────────────
         gate_result = (
             supabase.table("revision_gates")
             .select("id")
             .eq("student_topic_id", student_topic_id)
             .eq("scheduled_date", today)
             .eq("status", "locked")
-            .maybe_single()
+            .limit(1)  # <-- FIX 2: Use limit(1) instead of maybe_single()
             .execute()
         )
 
-        if gate_result.data:
+        # If data is returned (meaning a gate exists and is locked for today)
+        if gate_result and gate_result.data:
             supabase.table("revision_gates").update(
                 {
                     "status":   "completed",
-                    "feedback": session_feedback,
+                    # "feedback": session_feedback,
                 }
-            ).eq("id", gate_result.data["id"]).execute()
+            ).eq("id", gate_result.data[0]["id"]).execute() # <-- FIX 3: Index the list
             print(
                 f"[eval_chain] Revision gate for {today} marked completed."
             )
@@ -973,6 +962,15 @@ def run_eval_chain(
     # 7a — Update quiz_questions (score + explanation per row)
     _update_questions_in_supabase(questions)
 
+    # Save the feedback permanently to the quizzes table ---
+    try:
+        supabase.table("quizzes").update({
+            "feedback": session_feedback
+        }).eq("id", quiz_id).execute()
+        print(f"[eval_chain] Saved feedback to quizzes table for quiz {quiz_id}.")
+    except Exception as e:
+        print(f"[eval_chain] Warning: Failed to save feedback to quizzes table: {e}")
+
     # 7b-d — Update student_topics, topic_scores, revision_gates
     _update_profile_in_supabase(
         student_id=student_id,
@@ -981,7 +979,7 @@ def run_eval_chain(
         new_strong_sections=new_strong_sections,
         quiz_phase=quiz_phase,
         total_score=total_score,
-        session_feedback=session_feedback,
+        # session_feedback=session_feedback,
         today=today,
     )
 
