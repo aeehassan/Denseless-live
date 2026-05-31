@@ -17,6 +17,7 @@ import uuid
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import RedirectResponse
 
 from app.database import supabase
 from app.dependencies import get_current_user
@@ -313,3 +314,23 @@ async def delete_account(current_user: dict = Depends(get_current_user)):
         message="Your account has been deleted. All your data is preserved and your "
         "account can be restored by contacting support."
     )
+
+# ─────────────────────────────────────────────────────────────────────────────
+# GET /auth/logout
+# ─────────────────────────────────────────────────────────────────────────────
+
+@router.get(
+    "/logout",
+    summary="Redirect user to the login page",
+)
+async def logout():
+    """
+    Provides a server-side redirect to the login page.
+    
+    Important: Because this application uses stateless Bearer JWTs rather than 
+    server-side cookies, the backend cannot force token expiration here. 
+    Your frontend MUST clear the JWT from its local storage when triggering 
+    this route to ensure the user is actually logged out.
+    """
+    # Using 303 See Other ensures the browser cleanly navigates to the GET /login route
+    return RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
