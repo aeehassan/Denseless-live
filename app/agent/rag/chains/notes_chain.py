@@ -1034,14 +1034,15 @@ def _reingest_pdf(
                     "topic_id": topic_id,
                     "type": "condensed",
                     "storage_path": storage_key,
-                    "learning_pace": learning_pace
+                    "learning_pace": learning_pace,
+                    "status": "pending"  # <-- PENDING STATE PATTERN ADDED
                 }
             )
             .execute()
         )
 
         note_id: str = notes_result.data[0]["id"]
-        print(f"[notes_chain] → Created notes row: {note_id}")
+        print(f"[notes_chain] → Created pending notes row: {note_id}")
 
         # ── Step 6 — Add chunks to Supabase ──────────────────────────────────
         add_documents_to_supabase(
@@ -1055,8 +1056,12 @@ def _reingest_pdf(
             note_id=note_id,
         )
 
+        # ── Step 7 — Activate the Note ───────────────────────────────────────
+        # Only executes if vector ingestion succeeds!
+        supabase.table("notes").update({"status": "active"}).eq("id", note_id).execute()
+
         print(
-            f"[notes_chain] ✓ Condensed notes ingested. PDF available at: {public_url}"
+            f"[notes_chain] ✓ Condensed notes ingested and activated. PDF available at: {public_url}"
         )
 
     except Exception as e:
@@ -1066,13 +1071,13 @@ def _reingest_pdf(
         ) from e
 
     finally:
-        # ── Step 7 — Delete local temp file (Guaranteed Cleanup) ─────────────
+        # ── Step 8 — Delete local temp file (Guaranteed Cleanup) ─────────────
         # Placing this in 'finally' guarantees it deletes even if the DB crashes
         if pdf_path.exists():
             pdf_path.unlink()
             print(f"[notes_chain] → Local temp file deleted: {pdf_path}")
-
-
+            
+            
 # ─────────────────────────────────────────────────────────────────────────────
 # MAIN CHAIN FUNCTION
 # ─────────────────────────────────────────────────────────────────────────────
