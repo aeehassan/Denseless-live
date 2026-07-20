@@ -14,6 +14,7 @@ All routes except signup and login require a valid Bearer token.
 """
 
 import uuid
+import logging
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -33,7 +34,7 @@ from app.schemas.auth import (
 from app.schemas.common import SuccessResponse
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
-
+logger = logging.getLogger(__name__)
 
 # ─────────────────────────────────────────────────────────────────────────────
 # POST /auth/signup
@@ -47,19 +48,21 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
     summary="Register a new student account",
 )
 async def signup(payload: SignupRequest):
-    """
-    Creates a new student account and initialises their learner profile.
+    # 1. Guard: username uniqueness
+    try:
+        existing = (
+            supabase.table("users")
+            .select("id")
+            .eq("username", payload.username)
+            .execute()
+        )
+    except Exception as e:
+        logger.error(f"Database error checking username: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Service unavailable. Please try again later.",
+        )
 
-    - Username must be globally unique (checked before insert).
-    - Password is bcrypt-hashed before storage — plain text never persisted.
-    - Learner profile is created atomically; user row is rolled back on failure.
-    - Role defaults to **tester** — upgrade to paid is a separate admin action.
-    """
-
-    # 1. Guard: username uniqueness (covers soft-deleted rows too — UNIQUE constraint)
-    existing = (
-        supabase.table("users").select("id").eq("username", payload.username).execute()
-    )
     if existing.data:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -77,14 +80,27 @@ async def signup(payload: SignupRequest):
         "role": "tester",
     }
 
-    user_result = supabase.table("users").insert(user_row).execute()
-    if not user_result.data:
+    try:
+        user_result = supabase.table("users").insert(user_row).execute()
+        if not user_result.data:
+            raise ValueError("No data returned from user insert")
+    except Exception as e:
+        logger.error(f"Failed to create user account: {e}")
+        # --- NEW: Phantom Write Rollback ---
+        # If the request timed out on the return trip, the user might actually be in the DB.
+        # We attempt a blind delete using the generated user_id just to be safe.
+        try:
+            supabase.table("users").delete().eq("id", user_id).execute()
+        except Exception as cleanup_error:
+            logger.error(f"Phantom write cleanup failed for {user_id}: {cleanup_error}")
+        # -----------------------------------
+
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to create user account. Please try again.",
         )
 
-    # 3. Init learner profile (rollback user on failure) -- Delete the user if account creation fails
+    # 3. Init learner profile (Manual Rollback on failure)
     profile_row = {
         "id": str(uuid.uuid4()),
         "user_id": user_id,
@@ -96,10 +112,23 @@ async def signup(payload: SignupRequest):
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
 
-    profile_result = supabase.table("learner_profiles").insert(profile_row).execute()
-    if not profile_result.data:
+    try:
+        profile_result = (
+            supabase.table("learner_profiles").insert(profile_row).execute()
+        )
+        if not profile_result.data:
+            raise ValueError("No data returned from profile insert")
+    except Exception as e:
+        logger.error(f"Failed to initialize profile, initiating rollback: {e}")
         # Rollback — remove the user row so no orphan exists
-        supabase.table("users").delete().eq("id", user_id).execute()
+        try:
+            supabase.table("users").delete().eq("id", user_id).execute()
+        except Exception as rollback_e:
+            # Critical error: The rollback itself failed. This requires manual DB cleanup.
+            logger.critical(
+                f"ORPHAN USER CREATED: {user_id}. Rollback failed: {rollback_e}"
+            )
+
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to initialise learner profile. Account creation rolled back.",
@@ -122,23 +151,22 @@ async def signup(payload: SignupRequest):
     summary="Authenticate and receive a JWT",
 )
 async def login(payload: LoginRequest):
-    """
-    Verifies credentials and returns a signed JWT access token.
+    try:
+        # 1. Fetch user by username (including soft-deleted accounts)
+        result = (
+            supabase.table("users")
+            .select("id, name, username, role, password_hash, deleted_at") # Added deleted_at
+            .eq("username", payload.username)
+            .execute()
+        )
+    except Exception as e:
+        logger.error(f"Database error during login: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, 
+            detail="Login service temporarily unavailable."
+        )
 
-    - Soft-deleted accounts are blocked at this gate (deleted_at IS NOT NULL).
-    - Both wrong username and wrong password return the same 401 to prevent
-      username enumeration.
-    """
-
-    # 1. Fetch active user only
-    result = (
-        supabase.table("users")
-        .select("id, name, username, role, password_hash")
-        .eq("username", payload.username)
-        .is_("deleted_at", "null")
-        .execute()
-    )
-
+    # 2. Guard: Username doesn't exist at all
     if not result.data:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -147,14 +175,21 @@ async def login(payload: LoginRequest):
 
     user = result.data[0]
 
-    # 2. Verify password
+    # 3. Guard: Account is soft-deleted
+    if user.get("deleted_at") is not None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, # 404 fits "does not exist" perfectly
+            detail="This account does not exist or has been deleted.",
+        )
+
+    # 4. Guard: Verify password
     if not verify_password(payload.password, user["password_hash"]):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid username or password.",
         )
 
-    # 3. Issue JWT
+    # 5. Issue JWT
     token = create_access_token(
         data={
             "sub": user["id"],
@@ -181,36 +216,38 @@ async def login(payload: LoginRequest):
     summary="Get authenticated user's account and learner profile",
 )
 async def get_me(current_user: dict = Depends(get_current_user)):
-    """
-    Returns the authenticated student's account details and learner profile
-    in a single response — avoids a second round trip from the frontend.
-    """
-
-    # Fetch user row
-    user_result = (
-        supabase.table("users")
-        .select("id, name, username, role, phone_number, created_at")
-        .eq("id", current_user["user_id"])
-        .is_("deleted_at", "null")
-        .execute()
-    )
-    if not user_result.data:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="User not found.",
+    try:
+        user_result = (
+            supabase.table("users")
+            .select("id, name, username, role, phone_number, created_at")
+            .eq("id", current_user["user_id"])
+            .is_("deleted_at", "null")
+            .execute()
         )
+        if not user_result.data:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="User not found."
+            )
 
-    # Fetch learner profile
-    profile_result = (
-        supabase.table("learner_profiles")
-        .select("*")
-        .eq("user_id", current_user["user_id"])
-        .execute()
-    )
-    if not profile_result.data:
+        profile_result = (
+            supabase.table("learner_profiles")
+            .select("*")
+            .eq("user_id", current_user["user_id"])
+            .execute()
+        )
+        if not profile_result.data:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Learner profile not found.",
+            )
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Database error fetching user profile: {e}")
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Learner profile not found.",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to retrieve profile data.",
         )
 
     return {
@@ -233,21 +270,8 @@ async def update_me(
     payload: UpdateProfileRequest,
     current_user: dict = Depends(get_current_user),
 ):
-    """
-    Partial update for the authenticated student's account.
-
-    Updatable fields:
-    - **name** — display name
-    - **phone_number** — optional contact number
-    - **learning_pace** — "slow" | "average" | "fast"
-
-    Only supplied fields are written; omitted fields are left unchanged.
-    `learning_pace` is stored on `learner_profiles`, not `users`.
-    """
-
     update_data = payload.model_dump(exclude_none=True)
 
-    # Split fields between tables
     user_fields = {
         k: v for k, v in update_data.items() if k in ("name", "phone_number")
     }
@@ -259,18 +283,27 @@ async def update_me(
             detail="No updatable fields provided.",
         )
 
-    # Update users table
-    if user_fields:
-        supabase.table("users").update(user_fields).eq(
-            "id", current_user["user_id"]
-        ).execute()
+    # To handle partial updates safely, we try both.
+    # If users table succeeds but profile fails, we don't strictly need a full rollback
+    # as these are independent non-critical fields, but we should inform the user.
+    try:
+        if user_fields:
+            supabase.table("users").update(user_fields).eq(
+                "id", current_user["user_id"]
+            ).execute()
 
-    # Update learner_profiles table
-    if profile_fields:
-        profile_fields["updated_at"] = datetime.now(timezone.utc).isoformat()
-        supabase.table("learner_profiles").update(profile_fields).eq(
-            "user_id", current_user["user_id"]
-        ).execute()
+        if profile_fields:
+            profile_fields["updated_at"] = datetime.now(timezone.utc).isoformat()
+            supabase.table("learner_profiles").update(profile_fields).eq(
+                "user_id", current_user["user_id"]
+            ).execute()
+
+    except Exception as e:
+        logger.error(f"Error updating profile for {current_user['user_id']}: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to update some profile details due to a network error. Please try again.",
+        )
 
     return SuccessResponse(message="Profile updated successfully.")
 
@@ -286,51 +319,38 @@ async def update_me(
     summary="Soft-delete authenticated user's account",
 )
 async def delete_account(current_user: dict = Depends(get_current_user)):
-    """
-    Soft-deletes the authenticated student's account by stamping `deleted_at`.
-
-    What happens after this call:
-    - The `trg_archive_user` trigger fires → copies row to `users_archive`.
-    - Login is immediately blocked (deleted_at IS NOT NULL).
-    - **No cascade fires** — all courses, topics, notes, quizzes, chats and
-      LTM memories are preserved in the database.
-    - The account can be restored by clearing `deleted_at`.
-    """
-
-    result = (
-        supabase.table("users")
-        .update({"deleted_at": datetime.now(timezone.utc).isoformat()})
-        .eq("id", current_user["user_id"])
-        .execute()
-    )
-
-    if not result.data:
+    try:
+        result = (
+            supabase.table("users")
+            .update({"deleted_at": datetime.now(timezone.utc).isoformat()})
+            .eq("id", current_user["user_id"])
+            .execute()
+        )
+        if not result.data:
+            raise ValueError("No data returned during soft delete")
+    except Exception as e:
+        logger.error(f"Failed to delete account for {current_user['user_id']}: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to delete account. Please try again.",
         )
 
     return SuccessResponse(
-        message="Your account has been deleted. All your data is preserved and your "
-        "account can be restored by contacting support."
+        message="Your account has been deleted. All your data is preserved and your account can be restored by contacting support."
     )
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # GET /auth/logout
 # ─────────────────────────────────────────────────────────────────────────────
 
-@router.get(
+
+@router.post(
     "/logout",
-    summary="Redirect user to the login page",
+    response_model=SuccessResponse,
+    summary="Handle user logout",
 )
 async def logout():
-    """
-    Provides a server-side redirect to the login page.
-    
-    Important: Because this application uses stateless Bearer JWTs rather than 
-    server-side cookies, the backend cannot force token expiration here. 
-    Your frontend MUST clear the JWT from its local storage when triggering 
-    this route to ensure the user is actually logged out.
-    """
-    # Using 303 See Other ensures the browser cleanly navigates to the GET /login route
-    return RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
+    return SuccessResponse(
+        message="Logout successful. Proceed to redirect."
+    )

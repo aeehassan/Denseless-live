@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from datetime import date, timezone, datetime
 import time
+import logging
 from app.database import supabase
 from uuid import UUID
 from app.dependencies import get_current_user, get_llm
@@ -22,10 +23,10 @@ from app.schemas.quizzes import (
     QuizFeedbackResponse
 )
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/quizzes", tags=["Quizzes"])
 
 # ── Endpoints ────────────────────────────────────────────────────────────────
-
 
 @router.get("/sidebar", response_model=List[CourseSidebarItem])
 def get_quiz_sidebar(current_user: dict = Depends(get_current_user)):
@@ -34,23 +35,20 @@ def get_quiz_sidebar(current_user: dict = Depends(get_current_user)):
     """
     user_id = current_user["user_id"]
 
-    # 1. Fetch courses
-    courses_res = (
-        supabase.table("courses").select("id, name").eq("user_id", user_id).execute()
-    )
-    courses = courses_res.data
+    try:
+        # 1. Fetch courses
+        courses_res = supabase.table("courses").select("id, name").eq("user_id", user_id).execute()
+        courses = courses_res.data
 
-    if not courses:
-        return []
+        if not courses:
+            return []
 
-    # 2. Fetch all topics for this user
-    topics_res = (
-        supabase.table("topics")
-        .select("id, course_id, title")
-        .eq("user_id", user_id)
-        .execute()
-    )
-    topics = topics_res.data
+        # 2. Fetch all topics for this user
+        topics_res = supabase.table("topics").select("id, course_id, title").eq("user_id", user_id).execute()
+        topics = topics_res.data
+    except Exception as e:
+        logger.error(f"Failed to fetch sidebar data for user {user_id}: {e}")
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Unable to load navigation data.")
 
     # 3. Group topics by course_id
     sidebar_data = []
@@ -78,54 +76,43 @@ def get_topic_quiz_cards(
     """
     user_id = current_user["user_id"]
 
-    # 1. Fetch Topic Title
-    topic_res = (
-        supabase.table("topics")
-        .select("title")
-        .eq("id", str(topic_id))
-        .eq("user_id", user_id)
-        .execute()
-    )
-    if not topic_res.data:
-        raise HTTPException(status_code=404, detail="Topic not found")
-    title = topic_res.data[0]["title"]
+    try:
+        # 1. Fetch Topic Title
+        topic_res = supabase.table("topics").select("title").eq("id", str(topic_id)).eq("user_id", user_id).execute()
+        if not topic_res.data:
+            raise HTTPException(status_code=404, detail="Topic not found")
+        title = topic_res.data[0]["title"]
 
-    # 2. Fetch Student Topic ID
-    st_res = (
-        supabase.table("student_topics")
-        .select("id")
-        .eq("topic_id", str(topic_id))
-        .eq("user_id", user_id)
-        .execute()
-    )
+        # 2. Fetch Student Topic ID
+        st_res = supabase.table("student_topics").select("id").eq("topic_id", str(topic_id)).eq("user_id", user_id).execute()
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Database error fetching topic metadata {topic_id}: {e}")
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Unable to retrieve topic details.")
     
     if not st_res.data:
         # Notes quizzes have been taken yet or no progress exists.
-        # Return an empty list of cards so the frontend can show a clean empty state.
-        return TopicQuizzesResponse(
-            topic_title=title,
-            cards=[]
-        )
+        return TopicQuizzesResponse(topic_title=title, cards=[])
 
     st_id = st_res.data[0]["id"]
     cards = []
 
-    # 3. Fetch Completed Scores
-    scores_res = (
-        supabase.table("topic_scores")
-        .select("*")
-        .eq("student_topic_id", st_id)
-        .order("attempt_number")
-        .execute()
-    )
-    
+    try:
+        # 3. Fetch Completed Scores
+        scores_res = supabase.table("topic_scores").select("*").eq("student_topic_id", st_id).order("attempt_number").execute()
+        
+        # 4. Fetch Revision Gates
+        gates_res = supabase.table("revision_gates").select("*").eq("student_topic_id", st_id).order("gate_number").execute()
+    except Exception as e:
+        logger.error(f"Database error fetching scores/gates for st_id {st_id}: {e}")
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Unable to retrieve quiz progress.")
+
     # Temporary storage to map retention scores to their revision gates
-    # Initialize the sequential counter right before the loop
     quiz_counter = 1
     retention_scores = {}
 
     for score in scores_res.data:
-        # Format the score nicely (e.g., drops trailing zeros like 4.0 -> 4)
         display_score = f"{score['score']:g} / 10"
 
         # -- Comprehension (Pre-Test & Post-Test) --
@@ -139,38 +126,27 @@ def get_topic_quiz_cards(
                     title=quiz_title,
                     status="completed",
                     score=display_score,
-                    due_date=score["date"], # The previously omitted date is now mapped!
+                    due_date=score["date"], 
                 )
             )
             quiz_counter += 1
         
         # -- Retention (Revisions) --
         elif score["score_type"] == "retention":
-            # Save it to our dictionary using the attempt number as the key
             retention_scores[score["attempt_number"]] = display_score
 
-    # 4. Fetch Revision Gates & Merge Retention Scores
-    gates_res = (
-        supabase.table("revision_gates")
-        .select("*")
-        .eq("student_topic_id", st_id)
-        .order("gate_number")
-        .execute()
-    )
-    
+    # Merge Retention Scores with Gates
     for gate in gates_res.data:
         gate_number = gate["gate_number"]
-        
-        # Check if we have a recorded score for this specific revision gate
         gate_score = retention_scores.get(gate_number)
         
         cards.append(
             QuizCard(
                 id=gate["id"],
-                name=f"Quiz {quiz_counter}",        # <-- NEW
+                name=f"Quiz {quiz_counter}",
                 title=f"Revision {gate_number}",
                 status=gate["status"],
-                score=gate_score,                   # Will be Null if it is locked
+                score=gate_score,
                 due_date=gate["scheduled_date"],
             )
         )
@@ -189,14 +165,12 @@ def trigger_quiz_generation(
     """
     user_id = current_user["user_id"]
 
-    # ── Token Gate Check ──────────────────────────────────────────────────────
-    profile_resp = (
-        supabase.table("learner_profiles")
-        .select("tokens_remaining")
-        .eq("user_id", user_id)
-        .limit(1)
-        .execute()
-    )
+    try:
+        # ── Token Gate Check ──────────────────────────────────────────────────────
+        profile_resp = supabase.table("learner_profiles").select("tokens_remaining").eq("user_id", user_id).limit(1).execute()
+    except Exception as e:
+        logger.error(f"Network error verifying tokens for {user_id}: {e}")
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Service unavailable while verifying account status.")
 
     if not profile_resp.data:
         raise HTTPException(status_code=404, detail="Learner profile not found.")
@@ -206,13 +180,12 @@ def trigger_quiz_generation(
             status="error",
             message="You have no tokens remaining. Please upgrade your plan to generate quizzes.",
         )
-    # ──────────────────────────────────────────────────────────────────────────
 
     embedder = get_embedding_model()
     store = get_vector_store(user_id, embedder)
     llm = get_llm()
 
-    # 1. Delegate to the orchestrator
+    # 1. Delegate to the orchestrator (Assuming this has internal error handling)
     result = handle_quiz_request(
         user_id=user_id,
         course_id=str(course_id),
@@ -225,8 +198,6 @@ def trigger_quiz_generation(
 
     # 2. Handle non-generation states
     if status_code in ["blocked", "error"]:
-        # We can return 200 with the status for the frontend traffic cop to handle,
-        # or raise HTTPExceptions. Using the 200 JSON traffic cop pattern as discussed:
         return GenerateQuizResponse(status=status_code, message=result.get("message"))
 
     if status_code in ["no_quiz_due", "series_complete"]:
@@ -240,28 +211,21 @@ def trigger_quiz_generation(
     if status_code == "ok":
         quiz_id_str = result.get("quiz_id")
 
-        # --- THE FIX: Fetch the actual saved rows directly from the database ---
-        # By querying the DB with the new quiz_id, we bypass the LLM's raw output
-        # completely and guarantee we retrieve the Supabase-generated UUIDs.
-        db_questions_res = (
-            supabase.table("quiz_questions")
-            .select("id, level, question")
-            .eq("quiz_id", quiz_id_str)
-            .execute()
-        )
+        try:
+            db_questions_res = supabase.table("quiz_questions").select("id, level, question").eq("quiz_id", quiz_id_str).execute()
+        except Exception as e:
+            logger.error(f"Failed to fetch generated questions for quiz {quiz_id_str}: {e}")
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Quiz generated, but failed to load. Please refresh.")
 
         db_questions = db_questions_res.data or []
         sanitized_questions = []
 
-        # Iterate over the database rows instead of the LLM dictionary
         for q in db_questions:
             sanitized_questions.append(
                 QuizQuestionPublic(
                     question_id=str(q["id"]),
                     level=q["level"],
                     question=q["question"],
-                    # Model answers and explanations are naturally stripped
-                    # because we excluded them in the .select() above!
                 )
             )
 
@@ -285,66 +249,56 @@ def submit_and_evaluate_quiz(
     """
     user_id = current_user["user_id"]
 
-    # ── 1. Token Gate ─────────────────────────────────────────────────────────
-    # Grading 10 questions + feedback is token-intensive. Check balance first.
-    profile_res = (
-        supabase.table("learner_profiles")
-        .select("tokens_remaining")
-        .eq("user_id", user_id)
-        .limit(1)
-        .execute()
-    )
+    try:
+        # ── 1. Token Gate ─────────────────────────────────────────────────────────
+        profile_res = supabase.table("learner_profiles").select("tokens_remaining").eq("user_id", user_id).limit(1).execute()
+        
+        # ── 2. Verify Ownership & Fetch Topic ─────────────────────────────────────
+        quiz_res = supabase.table("quizzes").select("topic_id").eq("id", str(quiz_id)).eq("user_id", user_id).execute()
+        if not quiz_res.data:
+            raise HTTPException(status_code=404, detail="Quiz not found or unauthorized.")
+
+        topic_id = quiz_res.data[0]["topic_id"]
+        topic_res = supabase.table("topics").select("title").eq("id", topic_id).execute()
+        
+        # ── 3. Bulk Update Setup ────────────────────────────────────────
+        questions_res = supabase.table("quiz_questions").select("*").eq("quiz_id", str(quiz_id)).execute()
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Network error preparing quiz submission for {quiz_id}: {e}")
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Connection lost. Please try submitting again.")
+
     if not profile_res.data or (profile_res.data[0].get("tokens_remaining") or 0) <= 0:
-        raise HTTPException(
-            status_code=status.HTTP_402_PAYMENT_REQUIRED,
-            detail="Insufficient tokens to evaluate this quiz. Please upgrade.",
-        )
+        raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail="Insufficient tokens to evaluate this quiz. Please upgrade.")
 
-    # ── 2. Verify Ownership & Fetch Topic ─────────────────────────────────────
-    quiz_res = (
-        supabase.table("quizzes")
-        .select("topic_id")
-        .eq("id", str(quiz_id))
-        .eq("user_id", user_id)
-        .execute()
-    )
-    if not quiz_res.data:
-        raise HTTPException(status_code=404, detail="Quiz not found or unauthorized.")
-
-    topic_id = quiz_res.data[0]["topic_id"]
-
-    topic_res = supabase.table("topics").select("title").eq("id", topic_id).execute()
     if not topic_res.data:
         raise HTTPException(status_code=404, detail="Associated topic not found.")
     topic_title = topic_res.data[0]["title"]
 
-    # ── 3. Bulk Update Student Answers ────────────────────────────────────────
-    # Fetch existing questions to get their current state
-    questions_res = (
-        supabase.table("quiz_questions")
-        .select("*")
-        .eq("quiz_id", str(quiz_id))
-        .execute()
-    )
     db_questions = {str(q["id"]): q for q in questions_res.data}
-
     update_payload = []
+    
     for ans in body.answers:
         q_id_str = str(ans.question_id)
         if q_id_str in db_questions:
-            # Create a copy of the existing row and add the student's answer
             updated_q = db_questions[q_id_str].copy()
             updated_q["student_answer"] = ans.student_answer
             update_payload.append(updated_q)
 
     if not update_payload:
-        raise HTTPException(
-            status_code=400,
-            detail="No valid answers provided for this quiz.",
-        )
+        raise HTTPException(status_code=400, detail="No valid answers provided for this quiz.")
 
-    # Write all answers back to Supabase in one single efficient request
-    supabase.table("quiz_questions").upsert(update_payload).execute()
+    # Write all answers back to Supabase safely
+    try:
+        supabase.table("quiz_questions").upsert(update_payload).execute()
+    except Exception as e:
+        # Phantom write catch: The answers might be saved, but the connection timed out.
+        logger.error(f"Phantom write risk: Failed acknowledging answer upsert for quiz {quiz_id}: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Network error while saving answers. Your progress is safe; please click submit again to grade."
+        )
 
     # ── 4. Trigger Eval Chain ─────────────────────────────────────────────────
     llm = get_llm()
@@ -358,8 +312,6 @@ def submit_and_evaluate_quiz(
             llm=llm,
         )
     except Exception as e:
-        # If the LLM times out or fails, the student answers are still saved in step 3.
-        # They can simply click "Submit" again to retry grading.
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Evaluation failed: {str(e)}",
@@ -369,10 +321,8 @@ def submit_and_evaluate_quiz(
     graded_quiz = eval_response.content
     graded_questions = graded_quiz.get("questions", [])
 
-    # Calculate the final score safely
     total_score = sum(q.get("score", 0) for q in graded_questions)
 
-    # Map the output to our strict Pydantic response model
     formatted_questions = [
         GradedQuestion(
             question_id=UUID(q.get("_db_id")),
@@ -393,6 +343,7 @@ def submit_and_evaluate_quiz(
         questions=formatted_questions,
     )
 
+
 @router.get("/{quiz_id}/feedback", response_model=QuizFeedbackResponse)
 def get_quiz_feedback(quiz_id: UUID, current_user: dict = Depends(get_current_user)):
     """
@@ -401,23 +352,27 @@ def get_quiz_feedback(quiz_id: UUID, current_user: dict = Depends(get_current_us
     """
     user_id = current_user["user_id"]
 
-    # 1. Verify the user owns this quiz
-    quiz_res = supabase.table("quizzes").select("id, feedback").eq("id", str(quiz_id)).eq("user_id", user_id).execute()
-    if not quiz_res.data:
-        raise HTTPException(status_code=404, detail="Quiz not found or unauthorized.")
+    try:
+        # 1. Verify the user owns this quiz
+        quiz_res = supabase.table("quizzes").select("id, feedback").eq("id", str(quiz_id)).eq("user_id", user_id).execute()
+        if not quiz_res.data:
+            raise HTTPException(status_code=404, detail="Quiz not found or unauthorized.")
 
-    # Extract the saved feedback (or fallback if it's an older quiz)
-    saved_feedback = quiz_res.data[0].get("feedback") or "Review your detailed question explanations below."
+        saved_feedback = quiz_res.data[0].get("feedback") or "Review your detailed question explanations below."
 
-    # 2. Fetch all questions for this quiz
-    q_res = supabase.table("quiz_questions").select("*").eq("quiz_id", str(quiz_id)).execute()
-    db_questions = q_res.data or []
+        # 2. Fetch all questions for this quiz
+        q_res = supabase.table("quiz_questions").select("*").eq("quiz_id", str(quiz_id)).execute()
+        db_questions = q_res.data or []
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Database error fetching feedback for quiz {quiz_id}: {e}")
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Unable to retrieve quiz feedback at this time.")
 
     if not db_questions:
         raise HTTPException(status_code=404, detail="No questions found for this quiz.")
 
     # 3. Check if the quiz has actually been graded yet
-    # If the first question has a null/None score, it means they generated it but never submitted it.
     if db_questions[0].get("score") is None:
         raise HTTPException(status_code=400, detail="This quiz has not been submitted or graded yet.")
 
