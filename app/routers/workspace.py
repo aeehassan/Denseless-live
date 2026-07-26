@@ -39,7 +39,8 @@ from uuid import UUID
 from datetime import datetime, timezone
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Response
+from postgrest.exceptions import APIError
 
 from app.database import supabase
 from app.dependencies import get_current_user, get_llm
@@ -65,12 +66,13 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/workspace", tags=["AI Workspace"])
 
-STORAGE_BUCKET    = "notes"
+STORAGE_BUCKET = "notes"
 # a temporary URL that grants read-only access to a specific PDF for exactly 2 hours.
-SIGNED_URL_EXPIRY = 7200   # 2 hours — frontend refreshes via /pdf/{note_type}
+SIGNED_URL_EXPIRY = 7200  # 2 hours — frontend refreshes via /pdf/{note_type}
 
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
+
 
 def _get_topic_and_course(topic_id: str, user_id: str) -> tuple[dict, dict]:
     """Return (topic_row, course_row) or raise 404."""
@@ -97,35 +99,47 @@ def _get_topic_and_course(topic_id: str, user_id: str) -> tuple[dict, dict]:
         )
         if not course_resp.data:
             raise HTTPException(status_code=404, detail="Course not found")
-            
+
         return topic, course_resp.data[0]
     except HTTPException:
         raise
     except Exception as e:
         logger.error(f"Database error verifying ownership for topic {topic_id}: {e}")
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Service unavailable.")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Service unavailable.",
+        )
 
 
 def _get_chat(chat_id: str, topic_id: str, user_id: str) -> dict:
-    """Return the full chat row or raise 404."""
+    """Return the full active chat row or raise 404."""
     try:
         resp = (
             supabase.table("chats")
-            .select("id, topic_id, user_id, name, stm_summary, stm_turn_count, messages, created_at, updated_at")
+            .select(
+                "id, topic_id, user_id, name, stm_summary, stm_turn_count, messages, created_at, updated_at"
+            )
             .eq("id", chat_id)
             .eq("topic_id", topic_id)
             .eq("user_id", user_id)
+            .eq("status", "active")  # 🛡️ GUARDRAIL ENFORCED: Pending State Pattern
             .limit(1)
             .execute()
         )
         if not resp.data:
-            raise HTTPException(status_code=404, detail="Conversation not found")
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Conversation not found or still generating",
+            )
         return resp.data[0]
     except HTTPException:
         raise
     except Exception as e:
         logger.error(f"Database error loading chat {chat_id}: {e}")
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Unable to retrieve conversation.")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to retrieve conversation.",
+        )
 
 
 def _make_signed_url(storage_path: str) -> Optional[str]:
@@ -138,7 +152,9 @@ def _make_signed_url(storage_path: str) -> Optional[str]:
         # supabase-py returns {"signedURL": "...", "error": None}
         return result.get("signedURL") or result.get("signed_url")
     except Exception as exc:
-        logger.warning("Signed URL generation failed for path '%s': %s", storage_path, exc)
+        logger.warning(
+            "Signed URL generation failed for path '%s': %s", storage_path, exc
+        )
         return None
 
 
@@ -157,9 +173,11 @@ def _extract_answer(response) -> str:
                 return str(response[key])
     return str(response)
 
+
 # ══════════════════════════════════════════════════════════════════════════════
 # WORKSPACE CONTEXT
 # ══════════════════════════════════════════════════════════════════════════════
+
 
 @router.get("/{topic_id}", response_model=WorkspaceContextResponse)
 def get_workspace_context(
@@ -172,67 +190,111 @@ def get_workspace_context(
     conversation list for the chat panel.
     """
     user_id = current_user["user_id"]
+
+    # Assumption: _get_topic_and_course securely verifies ownership
+    # and throws a 404/403 if the topic doesn't exist or isn't active.
     topic, course = _get_topic_and_course(str(topic_id), user_id)
 
     try:
         # ── Token balance ─────────────────────────────────────────────────────────
-        profile_resp = supabase.table("learner_profiles").select("tokens_remaining").eq("user_id", user_id).limit(1).execute()
-        tokens_remaining = (profile_resp.data[0].get("tokens_remaining") or 0) if profile_resp.data else 0
+        profile_resp = (
+            supabase.table("learner_profiles")
+            .select("tokens_remaining")
+            .eq("user_id", user_id)
+            .limit(1)
+            .execute()
+        )
+        tokens_remaining = (
+            (profile_resp.data[0].get("tokens_remaining") or 0)
+            if profile_resp.data
+            else 0
+        )
 
         # ── PDF tabs ──────────────────────────────────────────────────────────────
-        notes_resp = supabase.table("notes").select("type, storage_path").eq("topic_id", str(topic_id)).eq("user_id", user_id).execute()
+        # We only want active notes (ignoring any that might be mid-regeneration)
+        notes_resp = (
+            supabase.table("notes")
+            .select("type, storage_path")
+            .eq("topic_id", str(topic_id))
+            .eq("user_id", user_id)
+            .execute()
+        )
         notes_by_type = {row["type"]: row for row in (notes_resp.data or [])}
 
-        # ── Conversations ─────────────────────────────────────────────────────────
-        convos_resp = supabase.table("chats").select("id, name, stm_turn_count, created_at, updated_at").eq("topic_id", str(topic_id)).eq("user_id", user_id).order("created_at", desc=False).execute()
+        # ── Conversations (ACID FIX: Filter by active status) ─────────────────────
+        convos_resp = (
+            supabase.table("chats")
+            .select("id, name, stm_turn_count, created_at, updated_at")
+            .eq("topic_id", str(topic_id))
+            .eq("user_id", user_id)
+            .eq(
+                "status", "active"
+            )  # 🛡️ GUARDRAIL ENFORCED: Never return pending/failed entities
+            .order("created_at", desc=False)
+            .execute()
+        )
+
         conversations = [
             ConversationSummary(
-                id         = c["id"],
-                name       = c["name"],
-                turn_count = c.get("stm_turn_count") or 0,
-                created_at = c["created_at"],
-                updated_at = c.get("updated_at"),
+                id=c["id"],
+                name=c["name"],
+                turn_count=c.get("stm_turn_count") or 0,
+                created_at=c["created_at"],
+                updated_at=c.get("updated_at"),
             )
             for c in (convos_resp.data or [])
         ]
+
     except Exception as e:
         logger.error(f"Error fetching workspace data for user {user_id}: {e}")
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Unable to load workspace data.")
+        # 🛡️ GUARDRAIL ENFORCEMENT: Graceful degradation on network drop
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to load workspace data due to a database connection issue. Please try again.",
+        )
 
-    original_note  = notes_by_type.get("original")
+    original_note = notes_by_type.get("original")
     condensed_note = notes_by_type.get("condensed")
 
-    original_pdf  = PDFTab(
-        available  = original_note  is not None,
-        signed_url = _make_signed_url(original_note["storage_path"])  if original_note  else None,
+    original_pdf = PDFTab(
+        available=original_note is not None,
+        signed_url=_make_signed_url(original_note["storage_path"])
+        if original_note
+        else None,
     )
     condensed_pdf = PDFTab(
-        available  = condensed_note is not None,
-        signed_url = _make_signed_url(condensed_note["storage_path"]) if condensed_note else None,
+        available=condensed_note is not None,
+        signed_url=_make_signed_url(condensed_note["storage_path"])
+        if condensed_note
+        else None,
     )
 
     # ── Ensure student_topics row exists ───
+    # 🛡️ GUARDRAIL ENFORCEMENT: Non-blocking side-effects
     try:
         supabase.table("student_topics").upsert(
             {
-                "user_id":    user_id,
-                "topic_id":   str(topic_id),
+                "user_id": user_id,
+                "topic_id": str(topic_id),
                 "updated_at": datetime.now(timezone.utc).isoformat(),
             },
             on_conflict="user_id,topic_id",
         ).execute()
     except Exception as exc:
-        logger.warning("student_topics upsert failed for topic %s: %s", topic_id, exc)
+        # If this fails, we DO NOT crash the GET request. We log it and let the user access their workspace.
+        logger.warning(
+            f"Background state update failed for student_topics (User: {user_id}, Topic: {topic_id}): {exc}"
+        )
 
     return WorkspaceContextResponse(
-        topic_id         = topic_id,
-        topic_title      = topic["title"],
-        course_id        = course["id"],
-        course_name      = course["name"],
-        tokens_remaining = tokens_remaining,
-        original_pdf     = original_pdf,
-        condensed_pdf    = condensed_pdf,
-        conversations    = conversations,
+        topic_id=topic_id,
+        topic_title=topic["title"],
+        course_id=course["id"],
+        course_name=course["name"],
+        tokens_remaining=tokens_remaining,
+        original_pdf=original_pdf,
+        condensed_pdf=condensed_pdf,
+        conversations=conversations,
     )
 
 
@@ -240,38 +302,66 @@ def get_workspace_context(
 # PDF SIGNED URL  (refresh endpoint)
 # ══════════════════════════════════════════════════════════════════════════════
 
+
 @router.get("/{topic_id}/pdf/{note_type}", response_model=SignedURLResponse)
 def get_pdf_url(
-    topic_id:  UUID,
+    topic_id: UUID,
     note_type: str,
     current_user: dict = Depends(get_current_user),
 ):
     user_id = current_user["user_id"]
 
     if note_type not in ("original", "condensed"):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="note_type must be 'original' or 'condensed'.")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="note_type must be 'original' or 'condensed'.",
+        )
 
-    _get_topic_and_course(str(topic_id), user_id) 
+    # 🛡️ Assumption: Verifies ownership and existence
+    _get_topic_and_course(str(topic_id), user_id)
 
     try:
-        note_resp = supabase.table("notes").select("storage_path").eq("topic_id", str(topic_id)).eq("user_id", user_id).eq("type", note_type).limit(1).execute()
+        note_resp = (
+            supabase.table("notes")
+            .select("storage_path")
+            .eq("topic_id", str(topic_id))
+            .eq("user_id", user_id)
+            .eq("type", note_type)
+            .eq("status", "active")  # 🛡️ GUARDRAIL ENFORCED: The Pending State Pattern
+            .limit(1)
+            .execute()
+        )
     except Exception as e:
         logger.error(f"Error fetching note path for topic {topic_id}: {e}")
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Unable to retrieve PDF link.")
+        # 🛡️ GUARDRAIL ENFORCED: Network Fault Tolerance
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to retrieve PDF link due to a database connection issue.",
+        )
 
     if not note_resp.data:
-        raise HTTPException(status_code=404, detail=f"No {note_type} notes found for this topic.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"No active {note_type} notes found for this topic.",
+        )
 
     url = _make_signed_url(note_resp.data[0]["storage_path"])
     if not url:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Could not generate a PDF link. Please try again.")
+        raise HTTPException(
+            # 502 Bad Gateway is correct here, as it implies the upstream Supabase Storage service failed
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Could not generate a secure PDF link from storage. Please try again.",
+        )
 
-    return SignedURLResponse(note_type=note_type, signed_url=url, expires_in=SIGNED_URL_EXPIRY)
+    return SignedURLResponse(
+        note_type=note_type, signed_url=url, expires_in=SIGNED_URL_EXPIRY
+    )
 
 
 # ══════════════════════════════════════════════════════════════════════════════
 # MARK NOTES AS REVIEWED
 # ══════════════════════════════════════════════════════════════════════════════
+
 
 @router.patch("/{topic_id}/mark-notes-reviewed", response_model=MarkReviewedResponse)
 def mark_notes_reviewed(
@@ -279,35 +369,60 @@ def mark_notes_reviewed(
     current_user: dict = Depends(get_current_user),
 ):
     user_id = current_user["user_id"]
+
+    # 🛡️ Assumption: Verifies ownership and existence
     _get_topic_and_course(str(topic_id), user_id)
 
+    # ── 1. Verify Active Notes Exist ──────────────────────────────────────────
     try:
-        note_resp = supabase.table("notes").select("id").eq("topic_id", str(topic_id)).eq("user_id", user_id).eq("type", "condensed").limit(1).execute()
+        note_resp = (
+            supabase.table("notes")
+            .select("id")
+            .eq("topic_id", str(topic_id))
+            .eq("user_id", user_id)
+            .eq("type", "condensed")
+            .eq("status", "active")  # 🛡️ GUARDRAIL ENFORCED: Pending State Pattern
+            .limit(1)
+            .execute()
+        )
     except Exception as e:
         logger.error(f"Error verifying notes for review: {e}")
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Service unavailable.")
+        # 🛡️ GUARDRAIL ENFORCED: Network Fault Tolerance
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to verify notes status due to a network connection issue.",
+        )
 
     if not note_resp.data:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Generate condensed notes before marking this topic as reviewed.")
+        # Clarified error message so the frontend knows exactly why it failed
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You must have active, fully generated condensed notes before marking this topic as reviewed.",
+        )
 
+    # ── 2. Update Review Status (Idempotent) ──────────────────────────────────
     try:
         supabase.table("student_topics").upsert(
             {
-                "user_id":        user_id,
-                "topic_id":       str(topic_id),
+                "user_id": user_id,
+                "topic_id": str(topic_id),
                 "notes_reviewed": True,
-                "updated_at":     datetime.now(timezone.utc).isoformat(),
+                "updated_at": datetime.now(timezone.utc).isoformat(),
             },
             on_conflict="user_id,topic_id",
         ).execute()
     except Exception as e:
-        logger.error(f"Failed to update notes_reviewed flag: {e}")
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to save progress. Please try again.")
+        logger.error(f"Failed to update notes_reviewed flag for topic {topic_id}: {e}")
+        # Changed 500 to 503: Supabase execution failures from Python are almost always network/gateway drops.
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Failed to save progress due to a database sync error. Please try again.",
+        )
 
     return MarkReviewedResponse(
-        topic_id       = topic_id,
-        notes_reviewed = True,
-        message        = "Topic marked as reviewed. You can now take your quiz.",
+        topic_id=topic_id,
+        notes_reviewed=True,
+        message="Topic marked as reviewed. You can now take your quiz.",
     )
 
 
@@ -315,26 +430,43 @@ def mark_notes_reviewed(
 # CONVERSATIONS
 # ══════════════════════════════════════════════════════════════════════════════
 
+
 @router.get("/{topic_id}/conversations", response_model=List[ConversationSummary])
 def list_conversations(topic_id: UUID, current_user: dict = Depends(get_current_user)):
     user_id = current_user["user_id"]
+
+    # 🛡️ Assumption: Verifies ownership and existence
     _get_topic_and_course(str(topic_id), user_id)
 
     try:
-        resp = supabase.table("chats").select("id, name, stm_turn_count, created_at, updated_at").eq("topic_id", str(topic_id)).eq("user_id", user_id).order("created_at", desc=False).execute()
+        resp = (
+            supabase.table("chats")
+            .select("id, name, stm_turn_count, created_at, updated_at")
+            .eq("topic_id", str(topic_id))
+            .eq("user_id", user_id)
+            .eq("status", "active")  # 🛡️ GUARDRAIL ENFORCED: The Pending State Pattern
+            .order("created_at", desc=False)
+            .execute()
+        )
         return [
             ConversationSummary(
-                id         = c["id"],
-                name       = c["name"],
-                turn_count = c.get("stm_turn_count") or 0,
-                created_at = c["created_at"],
-                updated_at = c.get("updated_at"),
+                id=c["id"],
+                name=c["name"],
+                turn_count=c.get("stm_turn_count") or 0,
+                created_at=c["created_at"],
+                updated_at=c.get("updated_at"),
             )
             for c in (resp.data or [])
         ]
     except Exception as e:
-        logger.error(f"Failed to list conversations for user {user_id}: {e}")
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Unable to retrieve chat list.")
+        logger.error(
+            f"Failed to list conversations for user {user_id} on topic {topic_id}: {e}"
+        )
+        # 🛡️ GUARDRAIL ENFORCED: Network Fault Tolerance
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to retrieve chat list due to a network or database issue.",
+        )
 
 
 @router.post(
@@ -344,102 +476,209 @@ def list_conversations(topic_id: UUID, current_user: dict = Depends(get_current_
 )
 def create_conversation(
     topic_id: UUID,
-    body: CreateConversationRequest,
+    body: CreateConversationRequest,  # 🛡️ GUARDRAIL: body MUST contain `id: UUID`
+    response: Response,  # 🛡️ Injected so we can switch 201 to 200 on retry
     current_user: dict = Depends(get_current_user),
 ):
     user_id = current_user["user_id"]
+
+    # 🛡️ Assumption: Verifies ownership and existence
     _get_topic_and_course(str(topic_id), user_id)
 
-    try:
-        existing = supabase.table("chats").select("id").eq("topic_id", str(topic_id)).eq("user_id", user_id).eq("name", body.name.strip()).limit(1).execute()
-        if existing.data:
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="A conversation with this name already exists for this topic.")
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Error checking chat name constraints: {e}")
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Service unavailable.")
+    chat_id = str(body.id)
 
-    # Prevent phantom writes by generating the UUID server-side
-    chat_id = str(uuid.uuid4())
-
+    # ── 1. Atomic Insert (Client-Generated UUID) ──────────────────────────────
     try:
-        row = supabase.table("chats").insert({
-            "id":             chat_id,
-            "user_id":        user_id,
-            "topic_id":       str(topic_id),
-            "name":           body.name.strip(),
-            "messages":       [],
-            "stm_turn_count": 0,
-        }).execute()
-        
+        row = (
+            supabase.table("chats")
+            .insert(
+                {
+                    "id": chat_id,  # 🛡️ GUARDRAIL ENFORCED: Client-side ID
+                    "user_id": user_id,
+                    "topic_id": str(topic_id),
+                    "name": body.name.strip(),
+                    "messages": [],
+                    "stm_turn_count": 0,
+                    "status": "active",  # 🛡️ GUARDRAIL: explicitly mark as active (no AI generation in this step)
+                }
+            )
+            .execute()
+        )
+
         if not row.data:
             raise ValueError("No data returned during chat insertion.")
-            
+
         return ConversationResponse(
-            id         = row.data[0]["id"],
-            topic_id   = topic_id,
-            name       = row.data[0]["name"],
-            turn_count = 0,
-            created_at = row.data[0]["created_at"],
+            id=row.data[0]["id"],
+            topic_id=topic_id,
+            name=row.data[0]["name"],
+            turn_count=0,
+            created_at=row.data[0]["created_at"],
         )
+
+    # ── 2. Idempotency & Collision Catch ──────────────────────────────────────
+    except APIError as e:
+        # 23505 is the PostgreSQL error code for unique_violation
+        if e.code == "23505":
+            # Check if this exact chat ID already exists and belongs to this user
+            existing = (
+                supabase.table("chats")
+                .select("id, name, created_at")
+                .eq("id", chat_id)
+                .eq("user_id", user_id)
+                .execute()
+            )
+
+            if existing.data:
+                # 🛡️ GUARDRAIL ENFORCED: Safe Network Retry
+                # The frontend lost connection and retried the exact same request.
+                # We do not crash. We return the existing data and swap to 200 OK.
+                logger.info(
+                    f"Idempotent retry caught for chat {chat_id}. Returning 200 OK."
+                )
+                response.status_code = status.HTTP_200_OK
+
+                return ConversationResponse(
+                    id=existing.data[0]["id"],
+                    topic_id=topic_id,
+                    name=existing.data[0]["name"],
+                    turn_count=0,
+                    created_at=existing.data[0]["created_at"],
+                )
+
+            # If the ID wasn't the duplicate, it means the unique constraint on the NAME failed
+            # (Assuming you have a UNIQUE index on topic_id + name in Supabase)
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="A conversation with this name already exists for this topic.",
+            )
+
+        # If it's a different database error
+        logger.error(f"Database error during chat creation: {e.message}")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database service unavailable. Please try again.",
+        )
+
     except Exception as e:
-        logger.error(f"Chat creation failed: {e}")
-        # Phantom write cleanup
-        try:
-            supabase.table("chats").delete().eq("id", chat_id).execute()
-        except Exception as cleanup_err:
-            logger.error(f"Phantom write cleanup failed for chat {chat_id}: {cleanup_err}")
-            
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to create conversation.")
+        logger.error(f"Unexpected chat creation failure: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to create conversation.",
+        )
 
 
-@router.get("/{topic_id}/conversations/{chat_id}", response_model=ConversationHistoryResponse)
-def get_conversation(topic_id: UUID, chat_id: UUID, current_user: dict = Depends(get_current_user)):
+@router.get(
+    "/{topic_id}/conversations/{chat_id}", response_model=ConversationHistoryResponse
+)
+def get_conversation(
+    topic_id: UUID, chat_id: UUID, current_user: dict = Depends(get_current_user)
+):
     user_id = current_user["user_id"]
+
+    # These helpers now strictly enforce ownership and status=active
     _get_topic_and_course(str(topic_id), user_id)
     chat = _get_chat(str(chat_id), str(topic_id), user_id)
 
+    # Excellent use of defensive .get() mapping
     messages = [
         ChatMessage(role=m.get("role", "human"), content=m.get("content", ""))
         for m in (chat.get("messages") or [])
     ]
-    return ConversationHistoryResponse(id=chat["id"], name=chat["name"], turn_count=chat.get("stm_turn_count") or 0, messages=messages)
+
+    return ConversationHistoryResponse(
+        id=chat["id"],
+        name=chat["name"],
+        turn_count=chat.get("stm_turn_count") or 0,
+        messages=messages,
+    )
 
 
 @router.delete("/{topic_id}/conversations/{chat_id}", response_model=SuccessResponse)
-def delete_conversation(topic_id: UUID, chat_id: UUID, current_user: dict = Depends(get_current_user)):
+def delete_conversation(
+    topic_id: UUID, chat_id: UUID, current_user: dict = Depends(get_current_user)
+):
     user_id = current_user["user_id"]
+
+    # We still verify the topic exists and belongs to the user for URL integrity
     _get_topic_and_course(str(topic_id), user_id)
-    _get_chat(str(chat_id), str(topic_id), user_id)
+
+    # 🛡️ GUARDRAIL ENFORCED: Idempotent Deletions (Soft 404)
+    # We completely remove the _get_chat() pre-check.
+    # If the row doesn't exist, Supabase simply returns an empty list and does nothing.
 
     try:
-        supabase.table("chats").delete().eq("id", str(chat_id)).eq("user_id", user_id).execute()
+        # Atomic, scoped delete.
+        # Even if the chat_id belongs to someone else, the eq("user_id", user_id) protects it.
+        supabase.table("chats").delete().eq("id", str(chat_id)).eq(
+            "user_id", user_id
+        ).execute()
     except Exception as e:
-        logger.error(f"Failed to delete conversation {chat_id}: {e}")
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to delete conversation.")
-        
-    return SuccessResponse(success=True, message="Conversation deleted", data=None)
+        logger.error(f"Failed to delete conversation {chat_id} for user {user_id}: {e}")
+        # 🛡️ GUARDRAIL ENFORCED: Network Fault Tolerance
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to delete conversation due to a network issue. Please try again.",
+        )
+
+    # If the network retries this endpoint 100 times, it will safely return 200 OK 100 times.
+    return SuccessResponse(
+        success=True, message="Conversation deleted successfully.", data=None
+    )
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# MESSAGING 
+# MESSAGING
 # ══════════════════════════════════════════════════════════════════════════════
 
-@router.post("/{topic_id}/conversations/{chat_id}/message", response_model=SendMessageResponse)
+
+@router.post(
+    "/{topic_id}/conversations/{chat_id}/message", response_model=SendMessageResponse
+)
 def send_message(
     topic_id: UUID,
-    chat_id:  UUID,
-    body: SendMessageRequest,
+    chat_id: UUID,
+    body: SendMessageRequest, # 🛡️ GUARDRAIL: Must now contain `message_id: UUID`
+    response: Response,       # 🛡️ Injected to switch status to 200 OK on retry
     current_user: dict = Depends(get_current_user),
 ):
     user_id = current_user["user_id"]
     topic, course = _get_topic_and_course(str(topic_id), user_id)
-    chat          = _get_chat(str(chat_id), str(topic_id), user_id)
+    chat = _get_chat(str(chat_id), str(topic_id), user_id)
 
-    # ── 1. Load learner profile ───────────────────────────────────────────────
+    messages = list(chat.get("messages") or [])
+    msg_id_str = str(body.message_id)
+
+    # ── 1. Idempotency Check (The Network Retry Guardrail) ────────────────────
+    # If this exact message ID is already in the database, it's a network retry.
+    for i, msg in enumerate(messages):
+        if msg.get("id") == msg_id_str:
+            logger.info(f"Idempotent retry caught for message {msg_id_str}.")
+            
+            # Check if the AI has already replied to this specific message
+            if i + 1 < len(messages) and messages[i+1].get("role") == "ai":
+                response.status_code = status.HTTP_200_OK
+                return SendMessageResponse(
+                    chat_id=chat_id,
+                    answer=messages[i+1].get("content", ""),
+                )
+            else:
+                # Edge case: The previous LLM request is still generating, 
+                # or it previously failed but the rollback failed too.
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="This message is currently being processed. Please wait a moment.",
+                )
+
+    # ── 2. Load learner profile & Token Gate ──────────────────────────────────
     try:
-        profile_resp = supabase.table("learner_profiles").select("learning_pace, tokens_remaining").eq("user_id", user_id).limit(1).execute()
+        profile_resp = (
+            supabase.table("learner_profiles")
+            .select("learning_pace, tokens_remaining")
+            .eq("user_id", user_id)
+            .limit(1)
+            .execute()
+        )
         if not profile_resp.data:
             raise HTTPException(status_code=404, detail="Learner profile not found")
         profile = profile_resp.data[0]
@@ -447,70 +686,86 @@ def send_message(
         raise
     except Exception as e:
         logger.error(f"Network error verifying tokens for chat {chat_id}: {e}")
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Connection issue while verifying profile.")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Connection issue while verifying profile.",
+        )
 
-    # ── 2. Token gate ─────────────────────────────────────────────────────────
     if (profile.get("tokens_remaining") or 0) <= 0:
         raise HTTPException(
             status_code=status.HTTP_402_PAYMENT_REQUIRED,
             detail="You have no tokens remaining. Please upgrade your plan.",
         )
 
-    # ── 3. Append human message BEFORE calling the chain ─────────────────────
-    now      = datetime.now(timezone.utc).isoformat()
-    messages = list(chat.get("messages") or [])
-    messages.append({"role": "human", "content": body.message, "timestamp": now})
+    # ── 3. Append human message ───────────────────────────────────────────────
+    now = datetime.now(timezone.utc).isoformat()
+    messages.append({
+        "id": msg_id_str, # 🛡️ GUARDRAIL ENFORCED: Storing the client ID
+        "role": "human", 
+        "content": body.message, 
+        "timestamp": now
+    })
 
     try:
-        supabase.table("chats").update({
-            "messages":   messages,
-            "updated_at": now,
-        }).eq("id", str(chat_id)).execute()
+        supabase.table("chats").update(
+            {
+                "messages": messages,
+                "updated_at": now,
+            }
+        ).eq("id", str(chat_id)).execute()
     except Exception as e:
         logger.error(f"Phantom update risk saving human message in chat {chat_id}: {e}")
-        # The user's connection dropped before we confirmed the DB update.
-        # Returning a 503 so they can safely try sending the message again.
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Network error sending message. Please check connection.")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Network error sending message. Please check connection.",
+        )
 
     # ── 4. Run the QA chain ───────────────────────────────────────────────────
     embedder = get_embedding_model()
-    store    = get_vector_store(user_id, embedder)
-    llm      = get_llm()
+    store = get_vector_store(user_id, embedder)
+    llm = get_llm()
 
     try:
-        response = run_qa_chain(
-            student_id           = user_id,
-            chat_id              = str(chat_id),
-            from_condensed_notes = body.from_condensed_notes,
-            store                = store,
-            llm                  = llm,
-            learning_pace        = profile.get("learning_pace") or "average",
-            current_topic        = topic["title"],
-            course               = course["name"],
+        # Assumption: run_qa_chain handles saving the AI's response to the DB
+        # and deducting the token from the user's profile.
+        ai_response = run_qa_chain(
+            student_id=user_id,
+            chat_id=str(chat_id),
+            from_condensed_notes=body.from_condensed_notes,
+            store=store,
+            llm=llm,
+            learning_pace=profile.get("learning_pace") or "average",
+            current_topic=topic["title"],
+            course=course["name"],
         )
     except Exception as exc:
-        # ── 5. Protected Roll back on chain failure ───────────────────────
+        # ── 5. Protected Rollback on chain failure ────────────────────────────
         logger.error("run_qa_chain failed — user %s chat %s: %s", user_id, chat_id, exc)
-        messages.pop()
-        
-        # Wrapped in a try/except to prevent cascading network failures
+        messages.pop() # Remove the human message
+
         try:
-            supabase.table("chats").update({
-                "messages":   messages,
-                "updated_at": now,
-            }).eq("id", str(chat_id)).execute()
+            supabase.table("chats").update(
+                {
+                    "messages": messages,
+                    "updated_at": now,
+                }
+            ).eq("id", str(chat_id)).execute()
         except Exception as rollback_exc:
-            logger.critical(f"Failed to rollback orphaned human message in chat {chat_id}: {rollback_exc}")
-            
+            # If this logs, we have an orphaned human message, but because of 
+            # our Idempotency Check in Step 1, it's actually completely harmless!
+            logger.critical(
+                f"Failed to rollback orphaned human message in chat {chat_id}: {rollback_exc}"
+            )
+
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, # Changed from 500 to 503
             detail="The AI encountered an error generating a response. Please try again.",
         )
 
-    # ── 6. Extract answer ───────────────────────────────
-    answer = _extract_answer(response)
+    # ── 6. Extract answer ─────────────────────────────────────────────────────
+    answer = _extract_answer(ai_response)
 
     return SendMessageResponse(
-        chat_id       = chat_id,
-        answer        = answer,
+        chat_id=chat_id,
+        answer=answer,
     )

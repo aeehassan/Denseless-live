@@ -28,6 +28,9 @@ class TopicQuizzesResponse(BaseModel):
     topic_title: str
     cards: List[QuizCard]
 
+class TriggerQuizRequest(BaseModel):
+    quiz_id: UUID
+
 # Secure Generation Schemas
 class QuizQuestionPublic(BaseModel):
     question_id: UUID

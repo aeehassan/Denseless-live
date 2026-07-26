@@ -28,6 +28,7 @@ import time
 import logging
 
 from typing import Any, List, Dict
+from postgrest.exceptions import APIError
 from app.agent.rag.prompts import QUIZ_PROMPT
 
 from langchain_core.language_models import BaseChatModel
@@ -41,6 +42,7 @@ from app.agent.rag.retrieval.retriever import get_topic_chunks, get_semantic_chu
 from app.agent.rag.ingestion.vector_store import SupabaseStore, fetch_section_documents
 
 logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
 # ─────────────────────────────────────────────────────────────────────────────
 # RATE-LIMIT CONFIGURATION
@@ -390,7 +392,7 @@ def _map_sources_to_questions(
                 query=query,
                 store=store,
                 top_k=3,
-                score_threshold=0.4,
+                score_threshold=0.3,
                 course=course,
                 topic=topic,
             )
@@ -438,30 +440,16 @@ def _save_quiz_to_supabase(
     quiz: dict,
     student_id: str,
     topic: str,
+    quiz_id: str,  # 🛡️ GUARDRAIL ENFORCED: Accept the client-generated UUID
 ) -> str:
     """
-    Persists the generated quiz directly to Supabase.
+    Persists the generated quiz directly to Supabase using the Pending State Pattern
+    and Client-Generated UUID idempotency.
 
-    Two-step write:
-        1. Insert a row into `quizzes` (user_id + topic_id) → captures quiz_id.
+    Two-step write with atomic switching:
+        1. Insert a row into `quizzes` with status='pending' using the client quiz_id.
         2. Batch-insert all questions into `quiz_questions` FK'd to that quiz_id.
-
-    topic is resolved to topic_id via a topics table lookup scoped to student_id.
-
-    Args:
-        quiz:       Processed quiz dict with all questions.
-        student_id: Used for user_id scoping and topic lookup.
-        topic:      Topic title string — resolved to topic_id internally.
-
-    Returns:
-        str: The UUID of the newly created quizzes row.
-
-    Raises:
-        RuntimeError: If the topic lookup, quiz insert, or questions insert fails.
-
-    Example:
-        quiz_id = _save_quiz_to_supabase(quiz_dict, "student_42", "Sorting Algorithms")
-        # quiz_id → "3f2a1b4c-..."
+        3. Atomically update `quizzes` status to 'active'.
     """
     try:
         # ── Resolve topic title → topic_id ────────────────────────────────────
@@ -482,12 +470,32 @@ def _save_quiz_to_supabase(
 
         topic_id: str = topic_result.data["id"]
 
-        # ── Insert quizzes row ─────────────────────────────────────────────────
-        quiz_result = (
-            supabase.table("quizzes")
-            .insert({"user_id": student_id, "topic_id": topic_id})
-            .execute()
-        )
+        # ── Insert quizzes row with status = 'pending' ─────────────────────────
+        # 🛡️ GUARDRAIL ENFORCED: Pending State Pattern
+        try:
+            quiz_result = (
+                supabase.table("quizzes")
+                .insert(
+                    {
+                        "id": quiz_id,  # 🛡️ Client-Generated UUID
+                        "user_id": student_id,
+                        "topic_id": topic_id,
+                        "phase": quiz.get(
+                            "phase", "pre_test"
+                        ),  # Adjust key based on your dictionary structure
+                        "status": "pending",  # Hidden from standard read queries
+                    }
+                )
+                .execute()
+            )
+        except APIError as db_err:
+            # 🛡️ GUARDRAIL ENFORCED: Distributed Idempotency (Duplicate Key 23505)
+            if db_err.code == "23505":
+                print(
+                    f"[quiz_chain] Idempotent retry caught for quiz_id: {quiz_id}. Skipping insert."
+                )
+                return quiz_id
+            raise db_err
 
         if not quiz_result.data:
             raise RuntimeError(
@@ -495,15 +503,9 @@ def _save_quiz_to_supabase(
                 f"topic '{topic}'. Insert returned no data."
             )
 
-        quiz_id: str = quiz_result.data[0]["id"]
-        print(f"[quiz_chain] → Quizzes row created: {quiz_id}")
+        print(f"[quiz_chain] → Pending quizzes row created: {quiz_id}")
 
         # ── Batch-insert quiz_questions ────────────────────────────────────────
-        # section is carried in the question dict (set by _map_sources_to_questions)
-        # but quiz_questions has no section column in the current schema.
-        # It is intentionally excluded from the insert here.
-        # Add `section text` to quiz_questions to persist it and enable
-        # full section-level granularity in eval_chain's weakest-link logic.
         rows = [
             {
                 "quiz_id": quiz_id,
@@ -514,7 +516,7 @@ def _save_quiz_to_supabase(
                 "score": None,
                 "explanation": None,
                 "source_pages": q.get("source_pages", []),
-                "section": q["section"],
+                "section": q.get("section"),
             }
             for q in quiz["questions"]
         ]
@@ -522,15 +524,40 @@ def _save_quiz_to_supabase(
         questions_result = supabase.table("quiz_questions").insert(rows).execute()
 
         if not questions_result.data:
+            # If question insertion fails, clean up the pending quiz row
+            supabase.table("quizzes").delete().eq("id", quiz_id).execute()
             raise RuntimeError(
                 f"Failed to insert quiz_questions for quiz '{quiz_id}'. "
-                f"Insert returned no data."
+                f"Rolled back pending quiz record."
             )
 
         print(f"[quiz_chain] → {len(rows)} question(s) inserted for quiz '{quiz_id}'.")
+
+        # ── Atomic Switch: Update status to 'active' ───────────────────────────
+        # 🛡️ GUARDRAIL ENFORCED: Blue-Green / Atomic State Transition
+        update_result = (
+            supabase.table("quizzes")
+            .update({"status": "active"})
+            .eq("id", quiz_id)
+            .execute()
+        )
+
+        if not update_result.data:
+            raise RuntimeError(f"Failed to activate quiz record for ID '{quiz_id}'.")
+
+        print(f"[quiz_chain] → Quiz {quiz_id} successfully switched to ACTIVE.")
         return quiz_id
 
     except Exception as e:
+        logger.error(f"CRITICAL SAVE FAILURE: {repr(e)}")
+        # If any unexpected exception occurs, attempt a safe cleanup of the pending record if it exists
+        try:
+            supabase.table("quizzes").delete().eq("id", quiz_id).eq(
+                "status", "pending"
+            ).execute()
+        except Exception:
+            pass
+
         raise RuntimeError(
             f"Supabase quiz save failed for student '{student_id}', "
             f"topic '{topic}'. Error: {e}"
@@ -691,6 +718,7 @@ def run_quiz_chain(
     course: str,
     topic: str,
     weak_areas: list[str],  # empty list = broad retrieval (pre-test / no history)
+    quiz_id: str,
     store: SupabaseStore,
     llm: BaseChatModel,
 ) -> Any:
@@ -732,6 +760,7 @@ def run_quiz_chain(
                                     Empty list → broad retrieval via get_topic_chunks().
                                     Non-empty → filtered retrieval via _get_weak_area_chunks()
                                     targeting only sections the student previously failed.
+        quiz_id         (str): Client generated quiz identifier (UUID).
         store      (SupabaseStore): Initialised Supabase vector store scoped to
                                     this student.
         llm        (BaseChatModel): Initialised LangChain chat model. Ollama
@@ -850,7 +879,7 @@ def run_quiz_chain(
     )
 
     # ── STEP 5: Save to Supabase ──────────────────────────────────────────────
-    quiz_id = _save_quiz_to_supabase(quiz, student_id, topic)
+    quiz_id = _save_quiz_to_supabase(quiz, student_id, topic, quiz_id)
 
     # ── STEP 6: Return ────────────────────────────────────────────────────────
     return _SyntheticResponse(

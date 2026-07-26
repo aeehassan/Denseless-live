@@ -67,6 +67,8 @@ _MAX_PAGES = 50
 def _expand_with_section_context(
     seed_chunks: List[Document],
     store: SupabaseStore,
+    course: str,  # 🛡️ Added positional parameter
+    topic: str,  # 🛡️ Added positional parameter
 ) -> List[Document]:
     """
     Expand a list of seed chunks with all sibling chunks that share
@@ -122,7 +124,9 @@ def _expand_with_section_context(
 
     for section in sections:
         try:
-            section_chunks = fetch_section_documents(store=store, section=section)
+            section_chunks = fetch_section_documents(
+                store=store, section=section, course=course, topic=topic
+            )
             expansion_pool.extend(section_chunks)
             print(
                 f"[Retriever]   → Section '{section[:50]}': "
@@ -151,9 +155,7 @@ def _expand_with_section_context(
 
     # ── Step 4: Sort by doc_index to restore reading order ───────────────────
     # doc_index is set at ingestion time and reflects reading order in the PDF.
-    unique_chunks.sort(
-        key=lambda c: c.metadata.get("doc_index", 0)
-    )
+    unique_chunks.sort(key=lambda c: c.metadata.get("doc_index", 0))
 
     print(
         f"[Retriever] → Expansion complete: {len(seed_chunks)} seed → "
@@ -293,6 +295,8 @@ def get_semantic_chunks(
     enriched_chunks = _expand_with_section_context(
         seed_chunks=seed_chunks,
         store=store,
+        course=course,  # 🛡️ Forward course
+        topic=topic,  # 🛡️ Forward topic
     )
 
     print(

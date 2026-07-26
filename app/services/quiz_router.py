@@ -36,6 +36,7 @@ Dev usage:
     # 1. Standard run (uses current system date)
     result = handle_quiz_request(
         user_id   = "123e4567-e89b-12d3-a456-426614174000", # UUID
+        quiz_id   = "123e4567-e89b-12d3-a456-426614174000", # UUID
         course_id = "987f6543-a21b-34c5-d678-901234567000", # UUID
         topic_id  = "555a1111-b22c-33d4-e555-666677778000", # UUID
         store     = supabase_store,
@@ -45,6 +46,7 @@ Dev usage:
     # 2. Time-travel testing (simulates a future date to test scheduled quizzes)
     result = handle_quiz_request(
         user_id         = "123e4567-e89b-12d3-a456-426614174000",
+        quiz_id   = "123e4567-e89b-12d3-a456-426614174000", # UUID
         course_id       = "987f6543-a21b-34c5-d678-901234567000",
         topic_id        = "555a1111-b22c-33d4-e555-666677778000",
         store           = supabase_store,
@@ -277,7 +279,8 @@ def _detect_phase(
         return "post_test", None
 
     # Phase 3 — Schedule generation trigger
-    if len(retention) == 1 and not revision_gates:
+    # Triggered immediately after the Post-Test (2nd comprehension score) is completed
+    if len(comprehension) == 2 and not revision_gates:
         return "schedule_pending", None
 
     # Phase 4 — Revision
@@ -338,6 +341,7 @@ def _is_revision_already_done(student_topic_id: str, current_date: date) -> bool
 
 def handle_quiz_request(
     user_id: str,
+    quiz_id: str, 
     course_id: str,
     topic_id: str,
     store: SupabaseStore, 
@@ -356,6 +360,7 @@ def handle_quiz_request(
 
     Args:
         user_id         (str): Unique student identifier (UUID).
+        quiz_id         (str): Client generated quiz identifier (UUID).
         course_id       (str): Course identifier (UUID).
         topic_id        (str): Topic identifier (UUID).
         store           (SupabaseStore): Initialised Supabase vector store.
@@ -529,6 +534,7 @@ def handle_quiz_request(
             course     = course_name, 
             topic      = topic_title, 
             weak_areas = weak_areas,
+            quiz_id = quiz_id,
             store      = store,
             llm        = llm,
         )

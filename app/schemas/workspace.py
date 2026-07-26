@@ -65,6 +65,7 @@ class MarkReviewedResponse(BaseModel):
 # ══════════════════════════════════════════════════════════════════════════════
 
 class CreateConversationRequest(BaseModel):
+    id: UUID
     name: str = Field(..., min_length=1, max_length=200)
 
 
@@ -93,6 +94,7 @@ class ConversationHistoryResponse(BaseModel):
 # ══════════════════════════════════════════════════════════════════════════════
 
 class SendMessageRequest(BaseModel):
+    message_id: UUID
     message: str = Field(..., min_length=1, max_length=4000)
     # Controls which note chunks the retriever searches.
     # False → original uploaded PDF  |  True → AI-generated condensed notes

@@ -921,12 +921,21 @@ def run_eval_chain(
     new_strong_sections: set = set()
 
     for q in questions:
-        section = q.get("section", "")
+        section = q.get("section")
+        
+        # Bypass classification if the section is None or an empty string
+        if not section:
+            continue
+            
         if q["score"] < PASS_THRESHOLD:
             new_weak_sections.add(section)
         else:
             new_strong_sections.add(section)
 
+    print(
+        f"[eval_chain] Pre-resolution — strong: {new_strong_sections} | weak: {new_weak_sections}"
+    )
+    
     print(
         f"[eval_chain] Pre-resolution — strong: {new_strong_sections} | weak: {new_weak_sections}"
     )
