@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="en" class="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Denseless - Log In</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = {
+        darkMode: "class",
+        theme: {
+          extend: {
+            colors: {
+              "on-surface-variant": "#494551",
+              background: "#fdf8ff",
+              surface: "#fdf8ff",
+              primary: "#4f388a",
+              "outline-variant": "#cbc4d2",
+              "surface-container-lowest": "#ffffff",
+              "surface-container-low": "#f7f2fa",
+              error: "#ba1a1a",
+              "primary-container": "#6750a4",
+              "on-primary": "#ffffff",
+            },
+            borderRadius: {
+              DEFAULT: "0.125rem",
+              lg: "0.25rem",
+              xl: "0.5rem",
+              full: "0.75rem",
+            },
+            spacing: {
+              xl: "80px",
+              base: "4px",
+              margin: "40px",
+              md: "24px",
+              sm: "16px",
+              gutter: "24px",
+              xs: "8px",
+              lg: "48px",
+            },
+            fontFamily: {
+              "body-md": ["Roboto"],
+              h1: ["Inter"],
+              h3: ["Inter"],
+            },
+            fontSize: {
+              "label-caps": [
+                "12px",
+                { lineHeight: "1", letterSpacing: "0.05em", fontWeight: "600" },
+              ],
+              "body-md": [
+                "16px",
+                { lineHeight: "1.6", letterSpacing: "0", fontWeight: "400" },
+              ],
+              "body-lg": [
+                "18px",
+                { lineHeight: "1.6", letterSpacing: "0", fontWeight: "400" },
+              ],
+              h3: [
+                "24px",
+                { lineHeight: "1.4", letterSpacing: "0", fontWeight: "600" },
+              ],
+              h1: [
+                "40px",
+                {
+                  lineHeight: "1.2",
+                  letterSpacing: "-0.02em",
+                  fontWeight: "700",
+                },
+              ],
+              h2: [
+                "32px",
+                {
+                  lineHeight: "1.3",
+                  letterSpacing: "-0.01em",
+                  fontWeight: "600",
+                },
+              ],
+              "body-sm": [
+                "14px",
+                { lineHeight: "1.5", letterSpacing: "0", fontWeight: "400" },
+              ],
+            },
+          },
+        },
+      };
+    </script>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto:wght@400;500;700&family=Nunito:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      .material-symbols-outlined {
+        font-variation-settings:
+          "FILL" 0,
+          "wght" 400,
+          "GRAD" 0,
+          "opsz" 24;
+      }
+      ::-webkit-scrollbar {
+        display: none;
+      }
+      html,
+      body {
+        scrollbar-width: none;
+        -ms-overflow-style: none;
+      }
+    </style>
+  </head>
+  <body
+    class="bg-background text-on-surface font-body-md min-h-screen flex items-center justify-center p-md"
+  >
+    <div
+      class="w-full max-w-md bg-surface-container-lowest border border-outline-variant rounded-xl shadow-xl overflow-hidden p-lg flex flex-col gap-lg animate-in fade-in zoom-in duration-300"
+    >
+      <!-- Header -->
+      <div class="flex flex-col items-center gap-xs text-center">
+        <span
+          class="material-symbols-outlined text-primary text-[48px]"
+          style="font-variation-settings: &quot;FILL&quot; 1"
+          >auto_stories</span
+        >
+        <h1 class="font-h1 text-h2 font-semibold text-primary">
+          Log In to Denseless
+        </h1>
+        <p class="font-body-sm text-body-sm text-on-surface-variant">
+          Welcome back! Please enter your academic credentials.
+        </p>
+      </div>
+
+      <!-- Success Message (initially hidden) -->
+      <div
+        id="success-alert"
+        class="hidden bg-primary-container/10 border border-primary text-primary px-sm py-xs rounded-lg flex items-center gap-xs font-body-sm text-body-sm"
+      >
+        <span class="material-symbols-outlined text-[18px]">check_circle</span>
+        <span>Onboarding Successful! Redirecting to your dashboard...</span>
+      </div>
+
+      <!-- Login Form -->
+      <form id="login-form" class="flex flex-col gap-sm" novalidate>
+        <!-- Username Field -->
+        <div class="flex flex-col gap-xs">
+          <label
+            for="username"
+            class="font-label-caps text-label-caps text-on-surface-variant"
+            >Username</label
+          >
+          <input
+            id="username"
+            type="text"
+            placeholder="student123"
+            class="w-full bg-surface-container-low border border-outline-variant rounded-lg px-sm py-xs font-body-sm text-body-sm text-on-surface focus:ring-2 focus:ring-primary focus:outline-none transition-shadow"
+          />
+          <span
+            id="username-error"
+            class="hidden text-[12px] text-error font-medium"
+          ></span>
+        </div>
+
+        <!-- Password Field -->
+        <div class="flex flex-col gap-xs">
+          <div class="flex justify-between items-center">
+            <label
+              for="password"
+              class="font-label-caps text-label-caps text-on-surface-variant"
+              >Password</label
+            >
+            <a
+              href="#"
+              class="text-[12px] text-primary font-semibold hover:underline"
+              >Forgot Password?</a
+            >
+          </div>
+          <input
+            id="password"
+            type="password"
+            placeholder="Enter password"
+            class="w-full bg-surface-container-low border border-outline-variant rounded-lg px-sm py-xs font-body-sm text-body-sm text-on-surface focus:ring-2 focus:ring-primary focus:outline-none transition-shadow"
+          />
+          <span
+            id="password-error"
+            class="hidden text-[12px] text-error font-medium"
+          ></span>
+        </div>
+
+        <!-- Submit Button -->
+        <button
+          type="submit"
+          class="w-full bg-primary text-on-primary py-xs px-sm rounded-lg font-label-caps text-label-caps flex items-center justify-center gap-xs hover:opacity-90 transition-opacity mt-md shadow-sm"
+        >
+          <span>Log In</span>
+          <span class="material-symbols-outlined text-[18px]">login</span>
+        </button>
+      </form>
+
+      <!-- Sign Up Redirect -->
+      <div
+        class="text-center font-body-sm text-body-sm text-on-surface-variant border-t border-outline-variant pt-md"
+      >
+        Don't have an account?
+        <a href="signup.html" class="text-primary font-semibold hover:underline"
+          >Sign Up</a
+        >
+      </div>
+    </div>
+
+    <script>
+      document
+        .getElementById("login-form")
+        .addEventListener("submit", function (e) {
+          e.preventDefault();
+
+          const username = document.getElementById("username");
+          const password = document.getElementById("password");
+          const usernameError = document.getElementById("username-error");
+          const passwordError = document.getElementById("password-error");
+          const successAlert = document.getElementById("success-alert");
+
+          let isValid = true;
+
+          // Reset errors
+          usernameError.classList.add("hidden");
+          usernameError.textContent = "";
+          passwordError.classList.add("hidden");
+          passwordError.textContent = "";
+
+          // Validate Username
+          const usernameValue = username.value.trim();
+
+          if (!usernameValue) {
+            usernameError.textContent = "Username is required.";
+            usernameError.classList.remove("hidden");
+            isValid = false;
+          } else if (usernameValue.length < 3) {
+            usernameError.textContent =
+              "Username must be at least 3 characters.";
+            usernameError.classList.remove("hidden");
+            isValid = false;
+          } else if (!/^[a-zA-Z0-9_]+$/.test(usernameValue)) {
+            usernameError.textContent =
+              "Username can only contain letters, numbers, and underscores.";
+            usernameError.classList.remove("hidden");
+            isValid = false;
+          }
+
+          // Validate Password
+          if (!password.value) {
+            passwordError.textContent = "Password is required.";
+            passwordError.classList.remove("hidden");
+            isValid = false;
+          } else if (password.value.length < 6) {
+            passwordError.textContent =
+              "Password must be at least 6 characters.";
+            passwordError.classList.remove("hidden");
+            isValid = false;
+          }
+
+          if (isValid) {
+            // Disable form inputs to prevent double submission
+            username.disabled = true;
+            password.disabled = true;
+            document.querySelector('button[type="submit"]').disabled = true;
+
+            // 1. Send the data to your FastAPI backend
+            fetch("/auth/login", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+              },
+              // Map the frontend 'email' to the backend 'username'
+              body: JSON.stringify({
+                username: username.value,
+                password: password.value,
+              }),
+            })
+              .then((response) => {
+                if (!response.ok) {
+                  // If the backend throws a 401 or 404, throw an error to catch it below
+                  throw new Error("Invalid credentials or account deleted");
+                }
+                return response.json();
+              })
+              .then((data) => {
+                // Show success alert
+                successAlert.classList.remove("hidden");
+
+                // Route to the dashboard after a short delay
+                setTimeout(() => {
+                  window.location.href = "/";
+                }, 1500);
+              })
+              .catch((error) => {
+                // Re-enable inputs if login fails
+                username.disabled = false;
+                password.disabled = false;
+                document.querySelector('button[type="submit"]').disabled =
+                  false;
+
+                // Show backend error to the user
+                passwordError.textContent = error.message;
+                passwordError.classList.remove("hidden");
+              });
+          }
+        });
+    </script>
+  </body>
+</html>

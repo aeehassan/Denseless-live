@@ -50,10 +50,10 @@ app = FastAPI(
 )
 
 # ── Mount static files (CSS, JS, images) ────────────────────────
-# app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 # ── Set up Jinja2 template engine ────────────────────────────────
-# templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
+templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
 # ─── CORS ────────────────────────────────────────────────────────────────────
 # Tighten allow_origins in production to your actual frontend domain.
@@ -76,11 +76,6 @@ app.include_router(workspace.router)
 app.include_router(quizzes.router)
 app.include_router(analytics.router)
 app.include_router(dashboard.router)
- 
-# Coming next (added per UI screen):
-# app.include_router(qa.router)
-# app.include_router(eval.router)
-# app.include_router(profile.router)
 
 
 

@@ -17,8 +17,10 @@ import uuid
 import logging
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.responses import RedirectResponse
+from fastapi import APIRouter, Depends, HTTPException, status, Request, Response
+
+# from fastapi.responses import RedirectResponse
+from fastapi.templating import Jinja2Templates
 
 from app.database import supabase
 from app.dependencies import get_current_user
@@ -32,6 +34,9 @@ from app.schemas.auth import (
     LearnerProfileResponse,
 )
 from app.schemas.common import SuccessResponse
+
+# Initialize templates directly in the router
+templates = Jinja2Templates(directory="templates")
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 logger = logging.getLogger(__name__)
@@ -158,16 +163,22 @@ async def signup(payload: SignupRequest):
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# POST /auth/login
+# GET & POST /auth/login
 # ─────────────────────────────────────────────────────────────────────────────
+
+
+@router.get("/login", summary="Serve the login HTML page")
+async def serve_login_page(request: Request):
+    return templates.TemplateResponse(
+        request=request, name="login.html", context={"request": request}
+    )
 
 
 @router.post(
     "/login",
-    response_model=TokenResponse,
-    summary="Authenticate and receive a JWT",
+    summary="Authenticate and receive an HttpOnly cookie",
 )
-async def login(payload: LoginRequest):
+async def login(payload: LoginRequest, response: Response):
     try:
         # 1. Fetch user by username (including soft-deleted accounts)
         result = (
@@ -217,12 +228,26 @@ async def login(payload: LoginRequest):
         }
     )
 
-    return TokenResponse(
-        access_token=token,
-        user_id=user["id"],
-        username=user["username"],
-        role=user["role"],
+    # 6. Set the HttpOnly Cookie
+    response.set_cookie(
+        key="access_token",
+        value=token,
+        httponly=True,
+        secure=False,  # Change to True when you deploy with HTTPS
+        samesite="lax",
+        max_age=3600,  # Set this to match your token expiration time in seconds
     )
+
+    # Since the browser will handle the token automatically via the cookie,
+    # no need to return the JWT in the JSON body. So, I replaced TokenResponse
+    # return block with a simple dictionary.
+
+    return {
+        "message": "Login successful",
+        "user_id": user["id"],
+        "username": user["username"],
+        "role": user["role"],
+    }
 
 
 # ─────────────────────────────────────────────────────────────────────────────
