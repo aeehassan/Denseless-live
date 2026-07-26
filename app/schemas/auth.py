@@ -21,6 +21,7 @@ class SignupRequest(BaseModel):
     It can be updated later from the profile screen.
     """
 
+    id: str  # <-- Required client-generated UUID
     name: str = Field(..., min_length=1, max_length=100)
     username: str = Field(
         ...,
@@ -39,6 +40,7 @@ class SignupRequest(BaseModel):
     model_config = {
         "json_schema_extra": {
             "example": {
+                "id": "059121a1-aae4-4499-bfeb-8dc36d418746",
                 "name": "Ada Lovelace",
                 "username": "ada_love",
                 "password": "securepass123",
@@ -141,7 +143,7 @@ class LearnerProfileResponse(BaseModel):
     tokens_remaining: int
     tokens_used: int
     strong_topics: list[str]  # uuid strings
-    weak_topics: list[str]    # uuid strings
+    weak_topics: list[str]  # uuid strings
     updated_at: Optional[str]
 
     model_config = {

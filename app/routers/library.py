@@ -460,6 +460,7 @@ async def create_topic(
                     "type": "original",
                     "storage_path": storage_path,
                     "learning_pace": None,
+                    "status": "pending",  # <-- The Pending State Pattern
                 }
             )
             .execute()
@@ -541,6 +542,7 @@ async def create_topic(
             file_name=file.filename or "original.pdf",
             note_id=note_id,
         )
+        supabase.table("notes").update({"status": "active"}).eq("id", note_id).execute()
     except Exception as exc:
         logger.error(f"Vector store ingestion failed for topic {topic_id}: {exc}")
         raise HTTPException(
@@ -653,11 +655,14 @@ async def generate_topic_notes(
             .select("title")
             .eq("id", str(topic_id))
             .eq("course_id", str(course_id))
+            .eq("user_id", user_id)  # <-- ADD STRICT OWNERSHIP
+            .eq("status", "active")  # <-- ADD PENDING STATE GUARD
             .execute()
         )
         if not topic_resp.data:
             raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND, detail="Topic not found."
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Topic not found or is still processing.",
             )
         topic_title = topic_resp.data[0]["title"]
 
@@ -807,8 +812,20 @@ async def regenerate_topic_notes(
     # run_notes_chain will create a NEW row in 'notes' with status='pending'
     try:
         topic_resp = (
-            supabase.table("topics").select("title").eq("id", str(topic_id)).execute()
+            supabase.table("topics")
+            .select("title")
+            .eq("id", str(topic_id))
+            .eq("user_id", user_id)         # <-- ADD STRICT OWNERSHIP
+            .eq("status", "active")         # <-- ADD PENDING STATE GUARD
+            .execute()
         )
+        
+        if not topic_resp.data:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, 
+                detail="Topic not found or is still processing."
+            )
+            
         topic_title = topic_resp.data[0]["title"]
         embedder = get_embedding_model()
         store = get_vector_store(user_id, embedder)
@@ -852,7 +869,6 @@ async def regenerate_topic_notes(
     )
 
 
-## Where I'm continuing from and then we make auth.py ACID compliant as well
 @router.get(
     "/courses/{course_id}/topics/{topic_id}/study", response_model=SuccessResponse
 )
@@ -862,25 +878,30 @@ def get_study_workspace_data(
     user_id = current_user["user_id"]
 
     try:
+        # 1. Fetch Topic (MUST BE ACTIVE)
         topic_resp = (
             supabase.table("topics")
             .select("id, title")
             .eq("id", str(topic_id))
             .eq("course_id", str(course_id))
             .eq("user_id", user_id)
+            .eq("status", "active")  # <-- NEW: Enforce Pending State Pattern
             .execute()
         )
         if not topic_resp.data:
             raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND, detail="Topic not found."
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Topic not found or is still processing.",
             )
         topic_title = topic_resp.data[0]["title"]
 
+        # 2. Fetch Notes (MUST BE ACTIVE)
         notes_resp = (
             supabase.table("notes")
             .select("type, storage_path")
             .eq("topic_id", str(topic_id))
             .eq("user_id", user_id)
+            .eq("status", "active")  # <-- NEW: Enforce Pending State Pattern
             .execute()
         )
     except HTTPException:
@@ -893,6 +914,8 @@ def get_study_workspace_data(
         )
 
     notes_data = notes_resp.data or []
+
+    # Excellent use of Python's next() generator for efficient extraction!
     original_path = next(
         (note["storage_path"] for note in notes_data if note["type"] == "original"),
         None,
