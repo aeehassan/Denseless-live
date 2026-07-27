@@ -1,37 +1,115 @@
 /**
- *
- * Make sure your signup HTML form has an id="signup-form", your submit button has
- * an id="signup-btn", and all your <input> fields have IDs that match the ones I
- * used in Step 3 (e.g., id="name", id="username").
+ * Signup handler with full client-side validation, idempotency UUID support,
+ * and secure FastAPI relative routing.
  */
 async function handleSignup(event) {
-  event.preventDefault(); // Stop the form from reloading the page
+  event.preventDefault(); // Stop form reload
 
-  // 1. Lock the UI to prevent rapid double-clicks
+  // 1. Grab DOM elements
+  const nameInput = document.getElementById("name");
+  const usernameInput = document.getElementById("username");
+  const phoneInput = document.getElementById("phone");
+  const learningPaceInput = document.getElementById("learning-pace");
+  const passwordInput = document.getElementById("password");
+  const confirmPasswordInput = document.getElementById("confirm-password");
+
+  const nameError = document.getElementById("name-error");
+  const usernameError = document.getElementById("username-error");
+  const phoneError = document.getElementById("phone-error");
+  const passwordError = document.getElementById("password-error");
+  const confirmPasswordError = document.getElementById(
+    "confirm-password-error",
+  );
+
   const signupBtn = document.getElementById("signup-btn");
   const originalBtnText = signupBtn.innerText;
+
+  let isValid = true;
+
+  // Reset errors
+  [
+    nameError,
+    usernameError,
+    phoneError,
+    passwordError,
+    confirmPasswordError,
+  ].forEach((errorEl) => {
+    if (errorEl) {
+      errorEl.classList.add("hidden");
+      errorEl.textContent = "";
+    }
+  });
+
+  // 2. Client-Side Validations
+  if (!nameInput.value.trim()) {
+    nameError.textContent = "Full name is required.";
+    nameError.classList.remove("hidden");
+    isValid = false;
+  }
+
+  if (!usernameInput.value.trim()) {
+    usernameError.textContent = "Username is required.";
+    usernameError.classList.remove("hidden");
+    isValid = false;
+  } else if (!/^[a-zA-Z0-9_]{3,}$/.test(usernameInput.value.trim())) {
+    usernameError.textContent =
+      "Username must be at least 3 characters and contain no spaces.";
+    usernameError.classList.remove("hidden");
+    isValid = false;
+  }
+
+  // Phone number regex pattern check (e.g., optional '+' followed by 7 to 15 digits/spaces/dashes)
+  const phoneRegex = /^\+?[0-9\s\-\(\)]{7,15}$/;
+  if (!phoneInput.value.trim()) {
+    phoneError.textContent = "Phone number is required.";
+    phoneError.classList.remove("hidden");
+    isValid = false;
+  } else if (!phoneRegex.test(phoneInput.value.trim())) {
+    phoneError.textContent = "Please enter a valid phone number.";
+    phoneError.classList.remove("hidden");
+    isValid = false;
+  }
+
+  if (!passwordInput.value) {
+    passwordError.textContent = "Password is required.";
+    passwordError.classList.remove("hidden");
+    isValid = false;
+  } else if (passwordInput.value.length < 6) {
+    passwordError.textContent = "Password must be at least 6 characters.";
+    passwordError.classList.remove("hidden");
+    isValid = false;
+  }
+
+  if (!confirmPasswordInput.value) {
+    confirmPasswordError.textContent = "Please confirm your password.";
+    confirmPasswordError.classList.remove("hidden");
+    isValid = false;
+  } else if (confirmPasswordInput.value !== passwordInput.value) {
+    confirmPasswordError.textContent = "Passwords do not match.";
+    confirmPasswordError.classList.remove("hidden");
+    isValid = false;
+  }
+
+  if (!isValid) return;
+
+  // 3. Lock UI & Generate Idempotent UUID
   signupBtn.disabled = true;
   signupBtn.innerText = "Creating Account...";
-
-  // 2. THE ACID GUARANTEE: Generate the Idempotent UUID on the client
-  // By keeping this outside the try/catch, if the network drops and they click
-  // the button again, they submit the exact same ID.
   const userId = crypto.randomUUID();
 
-  // 3. Gather the form data (adjust the element IDs to match your HTML)
+  // 4. Construct Payload
   const payload = {
     id: userId,
-    name: document.getElementById("name").value,
-    username: document.getElementById("username").value,
-    password: document.getElementById("password").value,
-    phone_number: document.getElementById("phone").value,
-    learning_pace: document.getElementById("learning-pace").value,
+    name: nameInput.value.trim(),
+    username: usernameInput.value.trim(),
+    password: passwordInput.value,
+    phone_number: phoneInput.value.trim(),
+    learning_pace: learningPaceInput.value,
   };
 
   try {
-    // 4. Send the request to your FastAPI backend
-    // Note: Update 'http://your-api-url' with your actual backend URL
-    const response = await fetch("http://your-api-url/auth/signup", {
+    // 5. Send to FastAPI backend
+    const response = await fetch("/auth/signup", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -42,38 +120,30 @@ async function handleSignup(event) {
     const data = await response.json();
 
     if (response.ok) {
-      // Success! The database wrote both the user and profile safely.
-      console.log("Signup successful:", data.message);
       alert("Account created successfully! Redirecting to login...");
-
-      // Redirect the user to the login screen
-      window.location.href = "/login.html";
+      window.location.href = "/auth/login";
     } else {
-      // Handle backend rejections (like 409 Username Taken)
-      console.error("Signup failed:", data.detail);
-      alert(data.detail);
+      usernameError.textContent =
+        data.detail || "Signup failed. Username may be taken.";
+      usernameError.classList.remove("hidden");
 
-      // Re-enable the button so they can try a different username
       signupBtn.disabled = false;
       signupBtn.innerText = originalBtnText;
     }
   } catch (error) {
-    // 5. The Self-Healing Network Drop Catch
     console.error("Network error during signup:", error);
     alert(
       "Network error. Don't worry, your progress is safe. Please click sign up again.",
     );
 
-    // We re-enable the button. Because we generated `userId` at the top of the function,
-    // the next click will trigger our backend idempotency logic perfectly!
     signupBtn.disabled = false;
     signupBtn.innerText = originalBtnText;
   }
 }
 
-// Bind the function to your HTML form when the page loads
+// Bind event listener on DOMContentLoaded
 document.addEventListener("DOMContentLoaded", () => {
-  const signupForm = document.getElementById("signup-form"); // Adjust ID as needed
+  const signupForm = document.getElementById("signup-form");
   if (signupForm) {
     signupForm.addEventListener("submit", handleSignup);
   }

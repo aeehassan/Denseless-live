@@ -1,0 +1,1022 @@
+<!doctype html>
+<html lang="en" class="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Denseless - Student Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = {
+        darkMode: "class",
+        theme: {
+          extend: {
+            colors: {
+              "on-surface-variant": "#494551",
+              "tertiary-fixed-dim": "#e7c365",
+              "error-container": "#ffdad6",
+              "surface-container-high": "#ebe6ee",
+              "on-primary-fixed": "#22005d",
+              "on-tertiary-fixed": "#241a00",
+              background: "#fdf8ff",
+              "on-error-container": "#93000a",
+              "secondary-container": "#e0d4fd",
+              "primary-fixed": "#e9ddff",
+              "secondary-fixed-dim": "#cdc0e8",
+              "inverse-on-surface": "#f4eff7",
+              "surface-variant": "#e6e1e9",
+              "surface-container": "#f1ecf4",
+              tertiary: "#765b00",
+              "surface-container-lowest": "#ffffff",
+              "surface-tint": "#6750a4",
+              "primary-fixed-dim": "#cfbdff",
+              "outline-variant": "#cbc4d2",
+              primary: "#4f388a",
+              "tertiary-fixed": "#ffdf93",
+              "on-secondary-fixed-variant": "#4a4263",
+              "on-background": "#1c1b20",
+              "surface-dim": "#ddd8e0",
+              "on-primary-container": "#e0d2ff",
+              surface: "#fdf8ff",
+              "surface-container-low": "#f7f2fa",
+              "on-tertiary-fixed-variant": "#594400",
+              outline: "#7a7582",
+              "on-secondary": "#ffffff",
+              "on-tertiary": "#ffffff",
+              "tertiary-container": "#c9a74d",
+              "secondary-fixed": "#e8ddff",
+              "on-tertiary-container": "#503d00",
+              error: "#ba1a1a",
+              "primary-container": "#6750a4",
+              "on-error": "#ffffff",
+              "on-secondary-container": "#635a7c",
+              "inverse-surface": "#312f35",
+              secondary: "#63597c",
+              "inverse-primary": "#cfbdff",
+              "on-primary-fixed-variant": "#4e378a",
+              "surface-bright": "#fdf8ff",
+              "on-secondary-fixed": "#1e1635",
+              "surface-container-highest": "#e6e1e9",
+              "on-surface": "#1c1b20",
+              "on-primary": "#ffffff",
+            },
+            borderRadius: {
+              DEFAULT: "0.125rem",
+              lg: "0.25rem",
+              xl: "0.5rem",
+              full: "0.75rem",
+            },
+            spacing: {
+              xl: "80px",
+              base: "4px",
+              margin: "40px",
+              md: "24px",
+              sm: "16px",
+              gutter: "24px",
+              xs: "8px",
+              lg: "48px",
+            },
+            fontFamily: {
+              "body-lg": ["Roboto"],
+              h2: ["Inter"],
+              "body-md": ["Roboto"],
+              h1: ["Inter"],
+              "body-sm": ["Roboto"],
+              "label-caps": ["Nunito"],
+              h3: ["Inter"],
+            },
+            fontSize: {
+              "label-caps": [
+                "12px",
+                { lineHeight: "1", letterSpacing: "0.05em", fontWeight: "600" },
+              ],
+              "body-md": [
+                "16px",
+                { lineHeight: "1.6", letterSpacing: "0", fontWeight: "400" },
+              ],
+              "body-lg": [
+                "18px",
+                { lineHeight: "1.6", letterSpacing: "0", fontWeight: "400" },
+              ],
+              h3: [
+                "24px",
+                { lineHeight: "1.4", letterSpacing: "0", fontWeight: "600" },
+              ],
+              h1: [
+                "40px",
+                {
+                  lineHeight: "1.2",
+                  letterSpacing: "-0.02em",
+                  fontWeight: "700",
+                },
+              ],
+              h2: [
+                "32px",
+                {
+                  lineHeight: "1.3",
+                  letterSpacing: "-0.01em",
+                  fontWeight: "600",
+                },
+              ],
+              "body-sm": [
+                "14px",
+                { lineHeight: "1.5", letterSpacing: "0", fontWeight: "400" },
+              ],
+            },
+          },
+        },
+      };
+    </script>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto:wght@400;500;700&family=Nunito:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      .material-symbols-outlined {
+        font-variation-settings:
+          "FILL" 0,
+          "wght" 400,
+          "GRAD" 0,
+          "opsz" 24;
+      }
+
+      ::-webkit-scrollbar {
+        display: none;
+      }
+      html,
+      body,
+      .scrollable-container,
+      .overflow-y-auto,
+      .overflow-x-auto {
+        scrollbar-width: none;
+        -ms-overflow-style: none;
+      }
+
+      /* Desktop Sidebar Collapse Styles */
+      .sidebar-collapsed {
+        width: 72px !important;
+      }
+
+      .sidebar-collapsed .nav-text {
+        display: none !important;
+      }
+
+      .sidebar-collapsed .nav-label-content {
+        display: none !important;
+      }
+
+      .sidebar-collapsed .px-md.mb-md .flex.items-center.gap-xs {
+        flex-direction: column;
+        gap: 16px;
+      }
+
+      .sidebar-collapsed a,
+      .sidebar-collapsed button {
+        justify-content: center !important;
+        padding-left: 0 !important;
+        padding-right: 0 !important;
+      }
+
+      .sidebar-collapsed .px-md,
+      .sidebar-collapsed .px-sm {
+        padding-left: 0.5rem !important;
+        padding-right: 0.5rem !important;
+      }
+
+      .sidebar-collapsed li {
+        padding-left: 0.5rem !important;
+        padding-right: 0.5rem !important;
+      }
+
+      .sidebar-collapsed .border-l-4 {
+        border-left-width: 4px !important;
+        border-radius: 0.25rem !important;
+        margin-left: 0 !important;
+      }
+
+      /* Mobile Drawer Styles */
+      .mobile-drawer {
+        transform: translateX(-100%);
+        transition: transform 0.3s ease-in-out;
+      }
+
+      .mobile-drawer.open {
+        transform: translateX(0);
+      }
+
+      .mobile-drawer-overlay {
+        opacity: 0;
+        visibility: hidden;
+        transition:
+          opacity 0.3s ease-in-out,
+          visibility 0.3s ease-in-out;
+      }
+
+      .mobile-drawer-overlay.open {
+        opacity: 1;
+        visibility: visible;
+      }
+
+      /* Level 1 Container Depth */
+      .level-1-container {
+        border: 1px solid #cbc4d2;
+        background-color: #ffffff;
+        border-radius: 0.75rem;
+        box-shadow: none;
+      }
+    </style>
+  </head>
+
+  <body class="bg-background text-on-background font-body-md min-h-screen flex">
+    <!-- Desktop Sidebar (hidden on mobile) -->
+    <nav
+      id="desktop-sidebar"
+      class="hidden md:flex flex-col h-screen w-64 py-md gap-sm bg-surface-container-low border-r border-outline-variant shrink-0 z-50 sticky top-0 transition-all duration-300"
+    >
+      <!-- Logo Section -->
+      <div class="px-md mb-md">
+        <div class="flex items-center gap-xs flex-row-reverse justify-between">
+          <button
+            id="sidebar-toggle"
+            class="p-1 hover:bg-surface-container rounded-full text-on-surface-variant transition-transform"
+          >
+            <span class="material-symbols-outlined text-[20px]"
+              >chevron_left</span
+            >
+          </button>
+          <span
+            class="material-symbols-outlined text-primary text-[32px]"
+            style="font-variation-settings: &quot;FILL&quot; 1"
+            >auto_stories</span
+          >
+          <div class="flex flex-col nav-label-content">
+            <span class="font-h3 text-h3 font-semibold text-primary"
+              >Denseless</span
+            >
+            <span
+              class="font-label-caps text-label-caps text-on-surface-variant"
+              >Academic Assistant</span
+            >
+          </div>
+        </div>
+      </div>
+
+      <!-- Navigation Links -->
+      <div class="flex-1 flex flex-col gap-base px-xs overflow-y-auto">
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg hover:text-on-surface hover:bg-surface-container transition-all text-primary font-bold border-l-4 border-primary bg-surface-container-high"
+          href="/dashboard"
+        >
+          <span class="material-symbols-outlined">dashboard</span>
+          <span class="font-label-caps text-label-caps nav-text"
+            >Dashboard</span
+          >
+        </a>
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+          href="/library"
+        >
+          <span class="material-symbols-outlined">library_books</span>
+          <span class="font-label-caps text-label-caps nav-text">Library</span>
+        </a>
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg transition-all text-on-surface-variant"
+          href="/workspace"
+        >
+          <span
+            class="material-symbols-outlined"
+            style="font-variation-settings: &quot;FILL&quot; 1"
+            >auto_awesome</span
+          >
+          <span class="font-label-caps text-label-caps nav-text"
+            >AI Workspace</span
+          >
+        </a>
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+          href="/quizzes"
+        >
+          <span class="material-symbols-outlined">quiz</span>
+          <span class="font-label-caps text-label-caps nav-text">Quizzes</span>
+        </a>
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+          href="/analytics"
+        >
+          <span class="material-symbols-outlined">insights</span>
+          <span class="font-label-caps text-label-caps nav-text"
+            >Analytics</span
+          >
+        </a>
+      </div>
+
+      <!-- Bottom Navigation -->
+      <div
+        class="mt-auto flex flex-col gap-base px-xs border-t border-outline-variant pt-sm"
+      >
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+          href="#"
+        >
+          <span class="material-symbols-outlined">settings</span>
+          <span class="font-label-caps text-label-caps nav-text">Settings</span>
+        </a>
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+          href="#"
+        >
+          <span class="material-symbols-outlined">help</span>
+          <span class="font-label-caps text-label-caps nav-text">Help</span>
+        </a>
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+          href="#"
+        >
+          <span class="material-symbols-outlined">logout</span>
+          <span class="font-label-caps text-label-caps nav-text">Logout</span>
+        </a>
+      </div>
+    </nav>
+
+    <!-- Mobile Drawer Overlay -->
+    <div
+      id="mobile-drawer-overlay"
+      class="mobile-drawer-overlay fixed inset-0 bg-black/50 z-40 md:hidden"
+    ></div>
+
+    <!-- Mobile Drawer -->
+    <nav
+      id="mobile-drawer"
+      class="mobile-drawer fixed top-0 left-0 h-full w-72 bg-surface-container-low border-r border-outline-variant z-50 md:hidden flex flex-col"
+    >
+      <!-- Mobile Drawer Header -->
+      <div class="px-md py-md border-b border-outline-variant">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-xs">
+            <span
+              class="material-symbols-outlined text-primary text-[32px]"
+              style="font-variation-settings: &quot;FILL&quot; 1"
+              >auto_stories</span
+            >
+            <div class="flex flex-col">
+              <span class="font-h1 text-h1 font-semibold text-primary"
+                >Denseless</span
+              >
+              <span
+                class="font-label-caps text-label-caps text-on-surface-variant"
+                >Academic Assistant</span
+              >
+            </div>
+          </div>
+          <button
+            id="mobile-drawer-close"
+            class="p-1 hover:bg-surface-container rounded-full text-on-surface-variant transition-transform"
+          >
+            <span class="material-symbols-outlined text-[20px]">close</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Mobile Navigation Links -->
+      <div class="flex-1 flex flex-col gap-base px-xs overflow-y-auto py-md">
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg hover:text-on-surface hover:bg-surface-container transition-all text-primary font-bold border-l-4 border-primary bg-surface-container-high"
+          href="/dashboard"
+        >
+          <span class="material-symbols-outlined">dashboard</span>
+          <span class="font-label-caps text-label-caps">Dashboard</span>
+        </a>
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+          href="/library"
+        >
+          <span class="material-symbols-outlined">library_books</span>
+          <span class="font-label-caps text-label-caps">Library</span>
+        </a>
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg transition-all text-on-surface-variant"
+          href="/workspace"
+        >
+          <span
+            class="material-symbols-outlined"
+            style="font-variation-settings: &quot;FILL&quot; 1"
+            >auto_awesome</span
+          >
+          <span class="font-label-caps text-label-caps">AI Workspace</span>
+        </a>
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+          href="/quizzes"
+        >
+          <span class="material-symbols-outlined">quiz</span>
+          <span class="font-label-caps text-label-caps">Quizzes</span>
+        </a>
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+          href="/analytics"
+        >
+          <span class="material-symbols-outlined">insights</span>
+          <span class="font-label-caps text-label-caps">Analytics</span>
+        </a>
+      </div>
+
+      <!-- Mobile Bottom Navigation -->
+      <div
+        class="mt-auto flex flex-col gap-base px-xs border-t border-outline-variant pt-sm pb-md"
+      >
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+          href="#"
+        >
+          <span class="material-symbols-outlined">settings</span>
+          <span class="font-label-caps text-label-caps">Settings</span>
+        </a>
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+          href="#"
+        >
+          <span class="material-symbols-outlined">help</span>
+          <span class="font-label-caps text-label-caps">Help</span>
+        </a>
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+          href="#"
+        >
+          <span class="material-symbols-outlined">logout</span>
+          <span class="font-label-caps text-label-caps">Logout</span>
+        </a>
+      </div>
+    </nav>
+
+    <!-- Main Content Area -->
+    <main class="flex-grow relative min-h-screen flex-1">
+      <!-- Top App Bar -->
+      <header
+        class="bg-surface-container-lowest border-b border-outline-variant top-0 z-30 flex justify-between items-center px-md h-16 w-full sticky"
+      >
+        <div class="flex items-center gap-md">
+          <!-- Mobile Menu Trigger -->
+          <button
+            id="mobile-menu-trigger"
+            class="md:hidden text-on-surface-variant hover:text-on-surface"
+          >
+            <span class="material-symbols-outlined">menu</span>
+          </button>
+          <!-- Mobile Logo (visible only on mobile) -->
+          <div class="md:hidden flex items-center gap-xs">
+            <span
+              class="material-symbols-outlined text-primary text-[24px]"
+              style="font-variation-settings: &quot;FILL&quot; 1"
+              >auto_stories</span
+            >
+            <span class="font-h3 text-h3 font-bold text-primary"
+              >Denseless</span
+            >
+          </div>
+        </div>
+        <div class="flex items-center gap-md">
+          <!-- Token Badge (hidden on mobile) -->
+          <div
+            class="hidden sm:flex items-center gap-xs text-primary font-body-sm text-body-sm bg-primary-container/10 px-sm py-xs rounded-full"
+          >
+            <span class="material-symbols-outlined text-[16px]">toll</span>
+            <span id="header-token-badge"
+              >{{ tokens_remaining_exact }} Tokens Remaining</span
+            >
+          </div>
+          <!-- Account -->
+          <button
+            class="text-on-surface-variant hover:bg-surface-container-high transition-colors p-xs rounded-full"
+          >
+            <span class="material-symbols-outlined">account_circle</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Content Canvas -->
+      <div class="px-md md:px-lg pb-lg max-w-7xl mx-auto pt-8">
+        <!-- Welcome Section -->
+        <div class="mb-lg">
+          <h2
+            id="welcome-heading"
+            class="font-h1 text-h1 text-on-background mb-xs"
+          >
+            Welcome Back, {{ first_name }}
+          </h2>
+          <p class="font-body-lg text-body-lg text-on-surface-variant">
+            Here is your learning kit...
+          </p>
+        </div>
+
+        <!-- Bento Grid Layout -->
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-sm md:gap-md">
+          <!-- Learning Pace Card (Spans 8 cols on desktop, 12 on mobile) -->
+          <div
+            class="md:col-span-8 col-span-12 level-1-container p-md flex flex-col justify-between"
+          >
+            <div>
+              <div class="flex items-start justify-between mb-sm">
+                <h3
+                  class="font-h3 text-h3 text-on-surface flex items-center gap-xs"
+                >
+                  <span class="material-symbols-outlined text-primary"
+                    >speed</span
+                  >
+                  Learning Pace
+                </h3>
+                <span
+                  class="bg-surface-container-highest text-on-surface px-xs py-base rounded text-label-caps font-label-caps"
+                  >{{ learning_pace }}</span
+                >
+              </div>
+              <p
+                class="font-body-md text-body-md text-on-surface-variant max-w-xl"
+              >
+                <!-- TO BE UPDATED WITH DIFF OPTIONS DEPENDING ON THE SET PACE  -->
+                Your current pace is set to Average. This maintains a balance
+                between deep dive analysis and broad topic coverage, generating
+                moderately detailed summaries and mid-length quizzes.
+              </p>
+            </div>
+            <div class="mt-md pt-sm border-t border-surface-variant">
+              <div
+                class="flex justify-between items-center text-body-sm font-body-sm text-on-surface-variant mb-xs"
+              >
+                <span>Slower (More Detail)</span>
+                <span>Faster (Less Detail)</span>
+              </div>
+              <!-- Custom pseudo-slider visual -->
+              <div
+                class="h-1 bg-surface-container-highest rounded-full w-full relative"
+              >
+                <div
+                  class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 w-4 h-4 bg-primary rounded-full shadow-[0px_4px_20px_rgba(0,0,0,0.1)]"
+                ></div>
+                <div
+                  class="absolute top-1/2 left-0 w-1/2 h-1 bg-primary rounded-l-full transform -translate-y-1/2 opacity-30"
+                ></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Token Usage Card (Spans 4 cols on desktop, 12 on mobile) -->
+          <div
+            class="md:col-span-4 col-span-12 level-1-container p-md flex flex-col justify-between"
+          >
+            <div class="mb-sm">
+              <h3
+                class="font-h3 text-h3 text-on-surface flex items-center gap-xs mb-xs"
+              >
+                <span class="material-symbols-outlined text-tertiary"
+                  >toll</span
+                >
+                Token Usage
+              </h3>
+              <p class="font-body-sm text-body-sm text-on-surface-variant">
+                Current Plan Cycle
+              </p>
+            </div>
+            <div class="text-center mb-md">
+              <div
+                id="token-remaining-display"
+                class="font-h1 text-h1 text-primary"
+              >
+                {{ tokens_remaining_exact }}
+              </div>
+              <div
+                class="font-label-caps text-label-caps text-on-surface-variant mt-xs"
+              >
+                Tokens Remaining
+              </div>
+            </div>
+            <div>
+              <div
+                class="w-full bg-surface-container-highest rounded-full h-[4px] mb-xs"
+              >
+                <div
+                  id="token-progress-bar"
+                  class="bg-primary h-[4px] rounded-full"
+                  style="width: 80%"
+                ></div>
+              </div>
+              <div
+                class="flex justify-between font-label-caps text-label-caps text-on-surface-variant"
+              >
+                <span id="token-used-label"
+                  >Used: {{ tokens_used_formatted }}</span
+                >
+                <span id="token-total-label"
+                  >Total: {{ total_tokens_formatted }}</span
+                >
+              </div>
+            </div>
+          </div>
+
+          <!-- Quick Start Study Banner (Spans 12 cols, wide banner style) -->
+          <div
+            class="col-span-12 bg-primary-container border border-outline-variant rounded-xl p-md flex flex-col sm:flex-row items-center justify-between gap-md relative overflow-hidden group"
+          >
+            <!-- Subtle background decoration -->
+            <div
+              class="absolute -right-10 -top-10 w-40 h-40 bg-on-primary-container opacity-5 rounded-full blur-2xl group-hover:bg-primary transition-all duration-500"
+            ></div>
+            <div class="relative z-10">
+              <span
+                class="text-on-primary-container font-label-caps text-label-caps mb-xs block opacity-80"
+                >Jump Back In</span
+              >
+              <h3 class="font-h2 text-h2 text-on-primary-container mb-xs">
+                Software Engineering Fundamentals
+              </h3>
+              <p
+                class="font-body-sm text-body-sm text-on-primary-container opacity-90"
+              >
+                Last accessed 2 hours ago. You left off at Chapter 4: Design
+                Patterns.
+              </p>
+            </div>
+            <button
+              class="relative z-10 whitespace-nowrap bg-on-primary-container text-primary-container font-label-caps text-label-caps py-sm px-lg rounded-lg hover:opacity-90 transition-opacity flex items-center gap-xs shadow-[0px_4px_20px_rgba(0,0,0,0.1)]"
+            >
+              <span class="material-symbols-outlined">play_arrow</span>
+              Resume Study
+            </button>
+          </div>
+
+          <!-- Revision Timeline (Spans 12 cols) -->
+          <div class="col-span-12">
+            <h3 class="font-h3 text-h3 text-on-background mb-sm">
+              Revision Timeline
+            </h3>
+
+            <div
+              id="revision-timeline-grid"
+              class="grid grid-cols-1 md:grid-cols-2 gap-sm"
+            >
+              {% for item in upcoming_revisions %}
+              <div
+                class="level-1-container p-sm flex items-start gap-sm hover:shadow-[0px_4px_20px_rgba(0,0,0,0.05)] transition-shadow"
+              >
+                <div
+                  class="bg-surface-container-high rounded p-xs flex flex-col items-center justify-center min-w-[60px]"
+                >
+                  <span
+                    class="font-label-caps text-label-caps text-on-surface-variant"
+                    >{{ item.month }}</span
+                  >
+                  <span class="font-h3 text-h3 text-primary"
+                    >{{ item.day }}</span
+                  >
+                </div>
+                <div>
+                  <h4
+                    class="font-body-lg text-body-lg text-on-surface font-semibold mb-base"
+                  >
+                    {{ item.gate_name }}
+                  </h4>
+                  <p class="font-body-sm text-body-sm text-on-surface-variant">
+                    {{ item.topic_title }}
+                  </p>
+                </div>
+              </div>
+              {% else %}
+              <p class="text-on-surface-variant font-body-sm p-sm">
+                No upcoming revisions scheduled right now.
+              </p>
+              {% endfor %}
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!--Old script-->
+    <!--
+    <script>
+      // =========================================================================
+      // DENSELESS — DASHBOARD STATE ENGINE
+      // =========================================================================
+      // All data models live here. Replace each section marked
+      // "TODO: HOOK ENDPOINT HERE" with an async/await fetch from your
+      // Supabase or Firebase backend once the API is ready.
+      // =========================================================================
+
+      const AppState = {
+        // -----------------------------------------------------------------------
+        // userProfile — core identity & subscription details
+        // TODO: HOOK ENDPOINT HERE FOR SUPABASE/FIREBASE
+        //   const { data } = await supabase.from('profiles').select('*').eq('id', userId).single();
+        //   AppState.userProfile = data;
+        // -----------------------------------------------------------------------
+        userProfile: {
+          username: "Abubakar",
+          subscriptionPlan: "Pro",
+          tokens: {
+            remaining: 1000000,
+            total: 1250000,
+          },
+        },
+
+        // -----------------------------------------------------------------------
+        // revisionTimeline — upcoming study tasks
+        // TODO: HOOK ENDPOINT HERE FOR SUPABASE/FIREBASE
+        //   const { data } = await supabase.from('revision_tasks').select('*').order('date');
+        //   AppState.revisionTimeline = data;
+        // -----------------------------------------------------------------------
+        revisionTimeline: [
+          {
+            month: "MAY",
+            day: "05",
+            title: "Midterm Prep",
+            description: "Focus on Data Structures and Algorithms.",
+          },
+          {
+            month: "MAY",
+            day: "12",
+            title: "Quiz 4 Review",
+            description: "Deep dive into System Architecture.",
+          },
+          {
+            month: "MAY",
+            day: "20",
+            title: "Final Exam Practice",
+            description: "Comprehensive review of all modules.",
+          },
+          {
+            month: "JUN",
+            day: "03",
+            title: "Project Submission",
+            description: "Submit Software Design documentation.",
+          },
+        ],
+
+        // -----------------------------------------------------------------------
+        // topicPerformance — course performance data
+        // TODO: HOOK ENDPOINT HERE FOR SUPABASE/FIREBASE
+        //   const { data } = await supabase.from('topic_performance').select('*');
+        //   AppState.topicPerformance = data;
+        // -----------------------------------------------------------------------
+        topicPerformance: [
+          {
+            course: "Software Engineering",
+            score: 88,
+            strongAreas: ["Agile", "UML Modeling"],
+            weakAreas: ["DevOps", "CI/CD Pipelines"],
+          },
+          {
+            course: "Data Structures",
+            score: 74,
+            strongAreas: ["Arrays", "Linked Lists"],
+            weakAreas: ["Graph Algorithms", "Dynamic Programming"],
+          },
+          {
+            course: "Operating Systems",
+            score: 81,
+            strongAreas: ["Process Management", "Scheduling"],
+            weakAreas: ["Memory Paging", "Deadlocks"],
+          },
+        ],
+
+        // -----------------------------------------------------------------------
+        // chatConversations — active AI workspace thread histories
+        // TODO: HOOK ENDPOINT HERE FOR SUPABASE/FIREBASE
+        //   const { data } = await supabase.from('chat_threads').select('*').eq('user_id', userId);
+        //   AppState.chatConversations = data;
+        // -----------------------------------------------------------------------
+        chatConversations: [
+          {
+            id: "thread_001",
+            title: "Software Engineering — Chapter 4",
+            lastMessage: "Can you explain Hebbian Theory in simpler terms?",
+            timestamp: "2 hours ago",
+            messages: [
+              {
+                role: "ai",
+                text: "I've condensed the chapter on Neuroplasticity...",
+              },
+              {
+                role: "user",
+                text: "Yes please. Can you give me a real-world example of structural plasticity?",
+              },
+              {
+                role: "ai",
+                text: "Certainly. A classic example involves London taxi drivers...",
+              },
+            ],
+          },
+          {
+            id: "thread_002",
+            title: "Data Structures — Graph Theory",
+            lastMessage: "Explain Dijkstra's algorithm step by step.",
+            timestamp: "Yesterday",
+            messages: [
+              {
+                role: "user",
+                text: "Explain Dijkstra's algorithm step by step.",
+              },
+              {
+                role: "ai",
+                text: "Dijkstra's algorithm works by greedily selecting the nearest unvisited node...",
+              },
+            ],
+          },
+        ],
+      };
+
+      // =========================================================================
+      // HELPER — format large numbers with commas
+      // =========================================================================
+      function formatNumber(n) {
+        return n.toLocaleString("en-US");
+      }
+
+      // =========================================================================
+      // renderDashboard() — populates all dynamic content from AppState
+      // =========================================================================
+      function renderDashboard() {
+        const { userProfile, revisionTimeline } = AppState;
+
+        // --- Welcome Heading ---
+        const welcomeHeading = document.getElementById("welcome-heading");
+        if (welcomeHeading) {
+          welcomeHeading.textContent = `Welcome Back, ${userProfile.username}`;
+        }
+
+        // --- Header Token Badge (top-right) ---
+        const headerBadge = document.getElementById("header-token-badge");
+        if (headerBadge) {
+          headerBadge.textContent = `${formatNumber(userProfile.tokens.remaining)} Tokens Remaining`;
+        }
+
+        // --- Token Usage Card ---
+        const tokenRemainingDisplay = document.getElementById(
+          "token-remaining-display",
+        );
+        const tokenProgressBar = document.getElementById("token-progress-bar");
+        const tokenUsedLabel = document.getElementById("token-used-label");
+        const tokenTotalLabel = document.getElementById("token-total-label");
+
+        if (tokenRemainingDisplay) {
+          tokenRemainingDisplay.textContent = formatNumber(
+            userProfile.tokens.remaining,
+          );
+        }
+        if (tokenProgressBar) {
+          const pct =
+            (userProfile.tokens.remaining / userProfile.tokens.total) * 100;
+          tokenProgressBar.style.width = `${pct.toFixed(1)}%`;
+        }
+        if (tokenUsedLabel) {
+          const used = userProfile.tokens.total - userProfile.tokens.remaining;
+          tokenUsedLabel.textContent = `Used: ${formatNumber(used)}`;
+        }
+        if (tokenTotalLabel) {
+          tokenTotalLabel.textContent = `Total: ${formatNumber(userProfile.tokens.total)}`;
+        }
+
+        // --- Revision Timeline Grid ---
+        const timelineGrid = document.getElementById("revision-timeline-grid");
+        if (timelineGrid) {
+          timelineGrid.innerHTML = "";
+          revisionTimeline.forEach((item) => {
+            const card = document.createElement("div");
+            card.className =
+              "level-1-container p-sm flex items-start gap-sm hover:shadow-[0px_4px_20px_rgba(0,0,0,0.05)] transition-shadow";
+            card.innerHTML = `
+            <div class="bg-surface-container-high rounded p-xs flex flex-col items-center justify-center min-w-[60px]">
+              <span class="font-label-caps text-label-caps text-on-surface-variant">${item.month}</span>
+              <span class="font-h3 text-h3 text-primary">${item.day}</span>
+            </div>
+            <div>
+              <h4 class="font-body-lg text-body-lg text-on-surface font-semibold mb-base">${item.title}</h4>
+              <p class="font-body-sm text-body-sm text-on-surface-variant">${item.description}</p>
+            </div>
+          `;
+            timelineGrid.appendChild(card);
+          });
+        }
+      }
+
+      // =========================================================================
+      // INIT — run render on DOMContentLoaded
+      // =========================================================================
+      document.addEventListener("DOMContentLoaded", () => {
+        renderDashboard();
+
+        // Desktop Sidebar Toggle
+        const sidebarToggle = document.getElementById("sidebar-toggle");
+        const desktopSidebar = document.getElementById("desktop-sidebar");
+
+        sidebarToggle.addEventListener("click", () => {
+          desktopSidebar.classList.toggle("sidebar-collapsed");
+          const icon = sidebarToggle.querySelector(
+            ".material-symbols-outlined",
+          );
+          icon.textContent = desktopSidebar.classList.contains(
+            "sidebar-collapsed",
+          )
+            ? "chevron_right"
+            : "chevron_left";
+        });
+
+        // Mobile Drawer Toggle
+        const mobileMenuTrigger = document.getElementById(
+          "mobile-menu-trigger",
+        );
+        const mobileDrawer = document.getElementById("mobile-drawer");
+        const mobileDrawerClose = document.getElementById(
+          "mobile-drawer-close",
+        );
+        const mobileDrawerOverlay = document.getElementById(
+          "mobile-drawer-overlay",
+        );
+
+        function openMobileDrawer() {
+          mobileDrawer.classList.add("open");
+          mobileDrawerOverlay.classList.add("open");
+          document.body.style.overflow = "hidden";
+        }
+
+        function closeMobileDrawer() {
+          mobileDrawer.classList.remove("open");
+          mobileDrawerOverlay.classList.remove("open");
+          document.body.style.overflow = "";
+        }
+
+        mobileMenuTrigger.addEventListener("click", openMobileDrawer);
+        mobileDrawerClose.addEventListener("click", closeMobileDrawer);
+        mobileDrawerOverlay.addEventListener("click", closeMobileDrawer);
+      });
+    </script>
+    -->
+    <script>
+      document.addEventListener("DOMContentLoaded", () => {
+        // --- 1. Token Progress Bar Calculation ---
+        const tokenProgressBar = document.getElementById("token-progress-bar");
+        if (tokenProgressBar) {
+          // Strip commas and calculate percentage safely
+          const used = Number("{{ tokens_used_formatted }}".replace(/,/g, ""));
+          const total = Number(
+            "{{ total_tokens_formatted }}".replace(/,/g, ""),
+          );
+          const pct = total > 0 ? (used / total) * 100 : 0;
+          tokenProgressBar.style.width = `${pct.toFixed(1)}%`;
+        }
+
+        // --- 2. Desktop Sidebar Toggle ---
+        const sidebarToggle = document.getElementById("sidebar-toggle");
+        const desktopSidebar = document.getElementById("desktop-sidebar");
+
+        if (sidebarToggle && desktopSidebar) {
+          sidebarToggle.addEventListener("click", () => {
+            desktopSidebar.classList.toggle("sidebar-collapsed");
+            const icon = sidebarToggle.querySelector(
+              ".material-symbols-outlined",
+            );
+            if (icon) {
+              icon.textContent = desktopSidebar.classList.contains(
+                "sidebar-collapsed",
+              )
+                ? "chevron_right"
+                : "chevron_left";
+            }
+          });
+        }
+
+        // --- 3. Mobile Drawer Toggle ---
+        const mobileMenuTrigger = document.getElementById(
+          "mobile-menu-trigger",
+        );
+        const mobileDrawer = document.getElementById("mobile-drawer");
+        const mobileDrawerClose = document.getElementById(
+          "mobile-drawer-close",
+        );
+        const mobileDrawerOverlay = document.getElementById(
+          "mobile-drawer-overlay",
+        );
+
+        function openMobileDrawer() {
+          if (mobileDrawer) mobileDrawer.classList.add("open");
+          if (mobileDrawerOverlay) mobileDrawerOverlay.classList.add("open");
+          document.body.style.overflow = "hidden";
+        }
+
+        function closeMobileDrawer() {
+          if (mobileDrawer) mobileDrawer.classList.remove("open");
+          if (mobileDrawerOverlay) mobileDrawerOverlay.classList.remove("open");
+          document.body.style.overflow = "";
+        }
+
+        if (mobileMenuTrigger)
+          mobileMenuTrigger.addEventListener("click", openMobileDrawer);
+        if (mobileDrawerClose)
+          mobileDrawerClose.addEventListener("click", closeMobileDrawer);
+        if (mobileDrawerOverlay)
+          mobileDrawerOverlay.addEventListener("click", closeMobileDrawer);
+      });
+    </script>
+  </body>
+</html>

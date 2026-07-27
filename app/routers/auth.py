@@ -21,6 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException, status, Request, Response
 
 # from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
+from fastapi.responses import HTMLResponse
 
 from app.database import supabase
 from app.dependencies import get_current_user
@@ -42,9 +43,22 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 logger = logging.getLogger(__name__)
 
 # ─────────────────────────────────────────────────────────────────────────────
-# POST /auth/signup
+# GET & POST /auth/signup
 # ─────────────────────────────────────────────────────────────────────────────
 
+@router.get("/signup", summary="Serve the signup HTML page")
+async def serve_signup_page(request: Request):
+    # TO ENABLE IN FUTURE: Uncomment the lines below and delete the HTMLResponse return.
+    
+    # return templates.TemplateResponse(
+    #     request=request, 
+    #     name="signup.html", 
+    #     context={"request": request}
+    # )
+    return HTMLResponse(
+        content="<h1 style='text-align: center; margin-top: 20%; font-family: sans-serif;'>Signup is unavailable at this time.</h1>", 
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE
+    )
 
 @router.post(
     "/signup",
@@ -53,113 +67,120 @@ logger = logging.getLogger(__name__)
     summary="Register a new student account",
 )
 async def signup(payload: SignupRequest):
-
-    # 1. Use the client-provided ID (No server-side generation)
-    user_row = {
-        "id": payload.id,
-        "name": payload.name,
-        "username": payload.username,
-        "password_hash": hash_password(payload.password),
-        "phone_number": payload.phone_number,
-        "role": "tester",
-    }
-
-    try:
-        supabase.table("users").insert(user_row).execute()
-
-    except Exception as e:
-        error_msg = str(e).lower()
-
-        # 2. Catch Username or ID Collision (PostgreSQL 23505)
-        if "23505" in error_msg or "duplicate key" in error_msg:
-            logger.info(
-                f"Collision detected for {payload.username}. Verifying idempotency."
-            )
-
-            # Fetch the existing user to see who owns it
-            existing = (
-                supabase.table("users")
-                .select("id")
-                .eq("username", payload.username)
-                .execute()
-            )
-
-            if not existing.data:
-                raise HTTPException(
-                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                    detail="Database constraint error.",
-                )
-
-            # THE ACID CHECK: Does the existing row's ID match the payload's ID?
-            if existing.data[0]["id"] != payload.id:
-                # Genuine conflict: Someone else already owns this username
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail="That username is already taken. Please choose another.",
-                )
-
-            # Idempotent match: This is our own phantom write from a network drop!
-            # Check if this user actually finished registration (profile creation)
-            profile_check = (
-                supabase.table("learner_profiles")
-                .select("id")
-                .eq("user_id", payload.id)
-                .execute()
-            )
-
-            if profile_check.data:
-                # Goal State: The previous attempt fully succeeded before the connection dropped.
-                return SuccessResponse(
-                    message="Account already created successfully. Please log in.",
-                    data={"user_id": payload.id, "username": payload.username},
-                )
-            else:
-                # ORPHAN STATE: The previous attempt dropped before the profile was created.
-                # Update the row with any potential changes from the retry, and proceed to step 3!
-                supabase.table("users").update(
-                    {
-                        "password_hash": hash_password(payload.password),
-                        "name": payload.name,
-                        "phone_number": payload.phone_number,
-                    }
-                ).eq("id", payload.id).execute()
-
-        else:
-            logger.error(f"Failed to create user account: {e}")
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="Failed to create user account. Please try again.",
-            )
-
-    # 3. Init learner profile (Self-Healing)
-    profile_row = {
-        "id": payload.id,  # We can use the same payload ID for the profile, or generate a new one on the client
-        "user_id": payload.id,
-        "learning_pace": payload.learning_pace,
-        "tokens_remaining": 1_000_000,
-        "tokens_used": 0,
-        "strong_topics": [],
-        "weak_topics": [],
-        "updated_at": datetime.now(timezone.utc).isoformat(),
-    }
-
-    try:
-        supabase.table("learner_profiles").insert(profile_row).execute()
-    except Exception as e:
-        error_msg = str(e).lower()
-        if "23505" in error_msg or "duplicate key" in error_msg:
-            pass  # Idempotent absorption: Profile already exists from a rapid double-click
-        else:
-            logger.error(f"Failed to initialize profile: {e}")
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="Network error during profile creation. Please click sign up again to complete registration.",
-            )
-
-    return SuccessResponse(
-        message="Account created successfully. Please log in.",
-        data={"user_id": payload.id, "username": payload.username},
+    # TO ENABLE IN FUTURE: Delete the HTTPException below and uncomment the logic.
+    
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="Signup is unavailable at this time."
     )
+    
+    # --- COMMENTED OUT LOGIC ---
+    # # 1. Use the client-provided ID (No server-side generation)
+    # user_row = {
+    #     "id": payload.id,
+    #     "name": payload.name,
+    #     "username": payload.username,
+    #     "password_hash": hash_password(payload.password),
+    #     "phone_number": payload.phone_number,
+    #     "role": "tester",
+    # }
+
+    # try:
+    #     supabase.table("users").insert(user_row).execute()
+
+    # except Exception as e:
+    #     error_msg = str(e).lower()
+
+    #     # 2. Catch Username or ID Collision (PostgreSQL 23505)
+    #     if "23505" in error_msg or "duplicate key" in error_msg:
+    #         logger.info(
+    #             f"Collision detected for {payload.username}. Verifying idempotency."
+    #         )
+
+    #         # Fetch the existing user to see who owns it
+    #         existing = (
+    #             supabase.table("users")
+    #             .select("id")
+    #             .eq("username", payload.username)
+    #             .execute()
+    #         )
+
+    #         if not existing.data:
+    #             raise HTTPException(
+    #                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+    #                 detail="Database constraint error.",
+    #             )
+
+    #         # THE ACID CHECK: Does the existing row's ID match the payload's ID?
+    #         if existing.data[0]["id"] != payload.id:
+    #             # Genuine conflict: Someone else already owns this username
+    #             raise HTTPException(
+    #                 status_code=status.HTTP_409_CONFLICT,
+    #                 detail="That username is already taken. Please choose another.",
+    #             )
+
+    #         # Idempotent match: This is our own phantom write from a network drop!
+    #         # Check if this user actually finished registration (profile creation)
+    #         profile_check = (
+    #             supabase.table("learner_profiles")
+    #             .select("id")
+    #             .eq("user_id", payload.id)
+    #             .execute()
+    #         )
+
+    #         if profile_check.data:
+    #             # Goal State: The previous attempt fully succeeded before the connection dropped.
+    #             return SuccessResponse(
+    #                 message="Account already created successfully. Please log in.",
+    #                 data={"user_id": payload.id, "username": payload.username},
+    #             )
+    #         else:
+    #             # ORPHAN STATE: The previous attempt dropped before the profile was created.
+    #             # Update the row with any potential changes from the retry, and proceed to step 3!
+    #             supabase.table("users").update(
+    #                 {
+    #                     "password_hash": hash_password(payload.password),
+    #                     "name": payload.name,
+    #                     "phone_number": payload.phone_number,
+    #                 }
+    #             ).eq("id", payload.id).execute()
+
+    #     else:
+    #         logger.error(f"Failed to create user account: {e}")
+    #         raise HTTPException(
+    #             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+    #             detail="Failed to create user account. Please try again.",
+    #         )
+
+    # # 3. Init learner profile (Self-Healing)
+    # profile_row = {
+    #     "id": payload.id,  # We can use the same payload ID for the profile, or generate a new one on the client
+    #     "user_id": payload.id,
+    #     "learning_pace": payload.learning_pace,
+    #     "tokens_remaining": 1_000_000,
+    #     "tokens_used": 0,
+    #     "strong_topics": [],
+    #     "weak_topics": [],
+    #     "updated_at": datetime.now(timezone.utc).isoformat(),
+    # }
+
+    # try:
+    #     supabase.table("learner_profiles").insert(profile_row).execute()
+    # except Exception as e:
+    #     error_msg = str(e).lower()
+    #     if "23505" in error_msg or "duplicate key" in error_msg:
+    #         pass  # Idempotent absorption: Profile already exists from a rapid double-click
+    #     else:
+    #         logger.error(f"Failed to initialize profile: {e}")
+    #         raise HTTPException(
+    #             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+    #             detail="Network error during profile creation. Please click sign up again to complete registration.",
+    #         )
+
+    # return SuccessResponse(
+    #     message="Account created successfully. Please log in.",
+    #     data={"user_id": payload.id, "username": payload.username},
+    # )
 
 
 # ─────────────────────────────────────────────────────────────────────────────

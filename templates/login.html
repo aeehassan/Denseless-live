@@ -203,7 +203,9 @@
         class="text-center font-body-sm text-body-sm text-on-surface-variant border-t border-outline-variant pt-md"
       >
         Don't have an account?
-        <a href="signup.html" class="text-primary font-semibold hover:underline"
+        <a
+          href="/auth/signup"
+          class="text-primary font-semibold hover:underline"
           >Sign Up</a
         >
       </div>
@@ -291,7 +293,7 @@
 
                 // Route to the dashboard after a short delay
                 setTimeout(() => {
-                  window.location.href = "/";
+                  window.location.href = "/dashboard";
                 }, 1500);
               })
               .catch((error) => {

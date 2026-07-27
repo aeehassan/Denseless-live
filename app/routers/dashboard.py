@@ -1,7 +1,8 @@
 import logging
 from datetime import datetime
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Request
 from fastapi.responses import RedirectResponse
+from fastapi.templating import Jinja2Templates
 from app.database import supabase
 from app.dependencies import get_current_user
 from app.schemas.dashboard import (
@@ -12,6 +13,7 @@ from app.schemas.dashboard import (
 
 logger = logging.getLogger(__name__)
 
+templates = Jinja2Templates(directory="templates")
 router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
 
 
@@ -23,11 +25,13 @@ def format_token_count(num: int) -> str:
     return str(num)
 
 
-@router.get("/", response_model=DashboardResponse)
-def get_dashboard_data(current_user: dict = Depends(get_current_user)):
+@router.get("/")
+def get_dashboard_data(
+    request: Request, current_user: dict = Depends(get_current_user)
+):
     """
     Fetches and formats all data required for the student dashboard UI.
-    Returns standard JSON for future frontend templating.
+    Returns a rendered Jinja2 HTML template.
     """
     user_id = current_user["user_id"]
 
@@ -91,7 +95,6 @@ def get_dashboard_data(current_user: dict = Depends(get_current_user)):
             }
     except Exception as e:
         logger.error(f"Error fetching last accessed topic (User {user_id}): {e}")
-        # Not raising 503 here to allow graceful degradation; they just won't see a "Jump Back In" card.
         last_topic = None
 
     # ── 4. Fetch Revision Timeline (Upcoming Gates) ─────────────────────────
@@ -99,8 +102,6 @@ def get_dashboard_data(current_user: dict = Depends(get_current_user)):
     upcoming_revisions = []
 
     try:
-        # Fetch a larger pool of rows to ensure we have enough candidates
-        # to reach our final 5 after applying the per-topic limit.
         gates_res = (
             supabase.table("revision_gates")
             .select(
@@ -117,7 +118,6 @@ def get_dashboard_data(current_user: dict = Depends(get_current_user)):
         topic_counts = {}
 
         for gate in gates_res.data or []:
-            # Stop processing if we have successfully collected 5 total revisions
             if len(upcoming_revisions) >= 5:
                 break
 
@@ -127,11 +127,9 @@ def get_dashboard_data(current_user: dict = Depends(get_current_user)):
             tp = st.get("topics") or {}
             topic_title = tp.get("title", "Unknown Topic")
 
-            # Initialize the counter for this specific topic if it doesn't exist
             if topic_title not in topic_counts:
                 topic_counts[topic_title] = 0
 
-            # Only add the revision if this topic has fewer than 2 items in the list
             if topic_counts[topic_title] < 2:
                 upcoming_revisions.append(
                     {
@@ -141,23 +139,25 @@ def get_dashboard_data(current_user: dict = Depends(get_current_user)):
                         "topic_title": topic_title,
                     }
                 )
-
-                # Increment the counter for this topic so we don't exceed the limit
                 topic_counts[topic_title] += 1
 
     except Exception as e:
         logger.error(f"Error fetching upcoming revisions (User {user_id}): {e}")
-        # Allow graceful degradation again. The UI will just show an empty timeline.
 
-    # ── 5. Return JSON Payload ──────────────────────────────────────────────
-    return DashboardResponse(
-        first_name=first_name,
-        learning_pace=learning_pace.capitalize(),
-        tokens_remaining_exact=f"{tokens_remaining:,}",
-        tokens_used_formatted=format_token_count(tokens_used),
-        total_tokens_formatted=format_token_count(total_tokens),
-        last_topic=last_topic,
-        upcoming_revisions=upcoming_revisions,
+    # ── 5. Build Context and Return Template ────────────────────────────────
+    context = {
+        "request": request,
+        "first_name": first_name,
+        "learning_pace": learning_pace.capitalize(),
+        "tokens_remaining_exact": f"{tokens_remaining:,}",
+        "tokens_used_formatted": format_token_count(tokens_used),
+        "total_tokens_formatted": format_token_count(total_tokens),
+        "last_topic": last_topic,
+        "upcoming_revisions": upcoming_revisions,
+    }
+
+    return templates.TemplateResponse(
+        request=request, name="dashboard.html", context=context
     )
 
 

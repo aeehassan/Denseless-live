@@ -18,7 +18,7 @@ require_paid      → paid users only — raises 403 for testers
 """
 
 import os
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, status, Request 
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from langchain_core.language_models import BaseChatModel
 from jose import JWTError
@@ -33,11 +33,9 @@ bearer_scheme = HTTPBearer()
 # ─── Dependencies ────────────────────────────────────────────────────────────
 
 
-def get_current_user(
-    credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
-) -> dict:
+def get_current_user(request: Request) -> dict:
     """
-    Decodes the Bearer JWT from the Authorization header and returns the
+    Decodes the JWT from the HttpOnly cookie and returns the
     authenticated user's identity.
 
     Returns:
@@ -50,7 +48,15 @@ def get_current_user(
     Raises:
         401 — token missing, invalid, or expired.
     """
-    token = credentials.credentials
+    # Extract the token directly from the browser's cookies
+    token = request.cookies.get("access_token")
+    
+    if not token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Not authenticated. Please log in.",
+        )
+
     try:
         payload = decode_access_token(token)
         user_id: str = payload.get("sub")
@@ -61,7 +67,6 @@ def get_current_user(
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Token payload is missing required fields.",
-                headers={"WWW-Authenticate": "Bearer"},
             )
 
         return {"user_id": user_id, "username": username, "role": role}
@@ -70,9 +75,7 @@ def get_current_user(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Token is invalid or has expired.",
-            headers={"WWW-Authenticate": "Bearer"},
         )
-
 
 def require_paid(current_user: dict = Depends(get_current_user)) -> dict:
     """
