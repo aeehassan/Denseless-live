@@ -332,7 +332,7 @@
           <span class="font-label-caps text-label-caps nav-text">Help</span>
         </a>
         <a
-          class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+          class="logout-btn flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
           href="#"
         >
           <span class="material-symbols-outlined">logout</span>
@@ -354,8 +354,8 @@
     >
       <!-- Mobile Drawer Header -->
       <div class="px-md py-md border-b border-outline-variant">
-        <div class="flex items-center justify-between">
-          <div class="flex items-center gap-xs">
+        <div class="flex items-center justify-end">
+          <div class="hidden flex items-center gap-xs">
             <span
               class="material-symbols-outlined text-primary text-[32px]"
               style="font-variation-settings: &quot;FILL&quot; 1"
@@ -442,7 +442,7 @@
           <span class="font-label-caps text-label-caps">Help</span>
         </a>
         <a
-          class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+          class="logout-btn flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
           href="#"
         >
           <span class="material-symbols-outlined">logout</span>
@@ -964,138 +964,88 @@
     </script>
     -->
     <script>
-        document.addEventListener("DOMContentLoaded", () => {
-          // --- 1. Token Progress Bar Calculation ---
-          const tokenProgressBar = document.getElementById("token-progress-bar");
-          if (tokenProgressBar) {
-            // Use the raw integer values passed from FastAPI
-            const used = {{ raw_tokens_used }};
-            const total = {{ raw_total_tokens }};
+      document.addEventListener("DOMContentLoaded", () => {
+        // --- 1. Token Progress Bar Calculation ---
+        const tokenProgressBar = document.getElementById("token-progress-bar");
+        if (tokenProgressBar) {
+          // Use the raw integer values passed from FastAPI
+          const used = {{ raw_tokens_used }};
+          const total = {{ raw_total_tokens }};
 
-            // Calculate percentage safely
-            const pct = total > 0 ? (used / total) * 100 : 0;
-            tokenProgressBar.style.width = `${pct.toFixed(1)}%`;
-          }
-
-          // --- 2. Desktop Sidebar Toggle ---
-          const sidebarToggle = document.getElementById("sidebar-toggle");
-          const desktopSidebar = document.getElementById("desktop-sidebar");
-
-          if (sidebarToggle && desktopSidebar) {
-            sidebarToggle.addEventListener("click", () => {
-              desktopSidebar.classList.toggle("sidebar-collapsed");
-              const icon = sidebarToggle.querySelector(
-                ".material-symbols-outlined",
-              );
-              if (icon) {
-                icon.textContent = desktopSidebar.classList.contains(
-                  "sidebar-collapsed",
-                )
-                  ? "chevron_right"
-                  : "chevron_left";
-              }
-            });
-          }
-
-          // --- 3. Mobile Drawer Toggle ---
-          const mobileMenuTrigger = document.getElementById(
-            "mobile-menu-trigger",
-          );
-          const mobileDrawer = document.getElementById("mobile-drawer");
-          const mobileDrawerClose = document.getElementById(
-            "mobile-drawer-close",
-          );
-          const mobileDrawerOverlay = document.getElementById(
-            "mobile-drawer-overlay",
-          );
-
-          function openMobileDrawer() {
-            if (mobileDrawer) mobileDrawer.classList.add("open");
-            if (mobileDrawerOverlay) mobileDrawerOverlay.classList.add("open");
-            document.body.style.overflow = "hidden";
-          }
-
-          function closeMobileDrawer() {
-            if (mobileDrawer) mobileDrawer.classList.remove("open");
-            if (mobileDrawerOverlay) mobileDrawerOverlay.classList.remove("open");
-            document.body.style.overflow = "";
-          }
-
-          if (mobileMenuTrigger)
-            mobileMenuTrigger.addEventListener("click", openMobileDrawer);
-          if (mobileDrawerClose)
-            mobileDrawerClose.addEventListener("click", closeMobileDrawer);
-          if (mobileDrawerOverlay)
-            mobileDrawerOverlay.addEventListener("click", closeMobileDrawer);
-
-          // --- 4. Dynamic Learning Pace UI ---
-          const paceContainer = document.getElementById(
-            "learning-pace-container",
-          );
-          const paceDescription = document.getElementById("pace-description");
-          const sliderDot = document.getElementById("pace-slider-dot");
-          const sliderTrack = document.getElementById("pace-slider-track");
-
-          if (paceContainer && paceDescription && sliderDot && sliderTrack) {
-            // Read the pace passed from Jinja2, default to average, convert to lowercase
-            const currentPace = (
-              paceContainer.getAttribute("data-pace") || "Average"
-            ).toLowerCase();
-
-            // Configuration map for the three states
-            const paceConfig = {
-              slow: {
-                text: "Your current pace is set to Slow. This mode uses plain language and relatable analogies to introduce concepts one step at a time, ensuring every technical term is clearly explained.",
-                dotPosition: "left-0", // 0% on the slider
-                trackWidth: "w-0", // 0% fill
-              },
-              average: {
-                text: "Your current pace is set to Average. This maintains a comfortable, natural flow, offering clear explanations and defining technical terms without getting bogged down in unnecessary detours.",
-                dotPosition: "left-1/2", // 50% on the slider
-                trackWidth: "w-1/2", // 50% fill
-              },
-              fast: {
-                text: "Your current pace is set to Fast. This mode gets straight to the point with concise explanations, clean structures, and brief definitions, perfect for picking up concepts quickly.",
-                dotPosition: "left-full", // 100% on the slider
-                trackWidth: "w-full", // 100% fill
-              },
-            };
-
-            // Select the correct config based on the user's database setting
-            const config = paceConfig[currentPace] || paceConfig["average"];
-
-            // Apply the text
-            paceDescription.textContent = config.text;
-
-            // Apply the Tailwind positioning classes for the slider
-            sliderDot.classList.add(config.dotPosition);
-            sliderTrack.classList.add(config.trackWidth);
-          }
-
-          // --- 5. Format "Last Accessed" Time ---
-      const timeSpan = document.getElementById("last-accessed-time");
-      if (timeSpan && timeSpan.dataset.time) {
-        const pastDate = new Date(timeSpan.dataset.time);
-        const now = new Date();
-        const secondsPast = (now.getTime() - pastDate.getTime()) / 1000;
-
-        let timeString = "recently";
-        if (secondsPast < 60) {
-          timeString = "just now";
-        } else if (secondsPast < 3600) {
-          const mins = Math.floor(secondsPast / 60);
-          timeString = `${mins} min${mins > 1 ? 's' : ''} ago`;
-        } else if (secondsPast < 86400) {
-          const hours = Math.floor(secondsPast / 3600);
-          timeString = `${hours} hour${hours > 1 ? 's' : ''} ago`;
-        } else {
-          const days = Math.floor(secondsPast / 86400);
-          timeString = `${days} day${days > 1 ? 's' : ''} ago`;
+          // Calculate percentage safely
+          const pct = total > 0 ? (used / total) * 100 : 0;
+          tokenProgressBar.style.width = `${pct.toFixed(1)}%`;
         }
 
-        timeSpan.textContent = timeString;
-      }
-        });
+        // --- 2. Dynamic Learning Pace UI ---
+        const paceContainer = document.getElementById(
+          "learning-pace-container",
+        );
+        const paceDescription = document.getElementById("pace-description");
+        const sliderDot = document.getElementById("pace-slider-dot");
+        const sliderTrack = document.getElementById("pace-slider-track");
+
+        if (paceContainer && paceDescription && sliderDot && sliderTrack) {
+          // Read the pace passed from Jinja2, default to average, convert to lowercase
+          const currentPace = (
+            paceContainer.getAttribute("data-pace") || "Average"
+          ).toLowerCase();
+
+          // Configuration map for the three states
+          const paceConfig = {
+            slow: {
+              text: "Your current pace is set to Slow. This mode uses plain language and relatable analogies to introduce concepts one step at a time, ensuring every technical term is clearly explained.",
+              dotPosition: "left-0", // 0% on the slider
+              trackWidth: "w-0", // 0% fill
+            },
+            average: {
+              text: "Your current pace is set to Average. This maintains a comfortable, natural flow, offering clear explanations and defining technical terms without getting bogged down in unnecessary detours.",
+              dotPosition: "left-1/2", // 50% on the slider
+              trackWidth: "w-1/2", // 50% fill
+            },
+            fast: {
+              text: "Your current pace is set to Fast. This mode gets straight to the point with concise explanations, clean structures, and brief definitions, perfect for picking up concepts quickly.",
+              dotPosition: "left-full", // 100% on the slider
+              trackWidth: "w-full", // 100% fill
+            },
+          };
+
+          // Select the correct config based on the user's database setting
+          const config = paceConfig[currentPace] || paceConfig["average"];
+
+          // Apply the text
+          paceDescription.textContent = config.text;
+
+          // Apply the Tailwind positioning classes for the slider
+          sliderDot.classList.add(config.dotPosition);
+          sliderTrack.classList.add(config.trackWidth);
+        }
+
+        // --- 3. Format "Last Accessed" Time ---
+        const timeSpan = document.getElementById("last-accessed-time");
+        if (timeSpan && timeSpan.dataset.time) {
+          const pastDate = new Date(timeSpan.dataset.time);
+          const now = new Date();
+          const secondsPast = (now.getTime() - pastDate.getTime()) / 1000;
+
+          let timeString = "recently";
+          if (secondsPast < 60) {
+            timeString = "just now";
+          } else if (secondsPast < 3600) {
+            const mins = Math.floor(secondsPast / 60);
+            timeString = `${mins} min${mins > 1 ? 's' : ''} ago`;
+          } else if (secondsPast < 86400) {
+            const hours = Math.floor(secondsPast / 3600);
+            timeString = `${hours} hour${hours > 1 ? 's' : ''} ago`;
+          } else {
+            const days = Math.floor(secondsPast / 86400);
+            timeString = `${days} day${days > 1 ? 's' : ''} ago`;
+          }
+
+          timeSpan.textContent = timeString;
+        }
+      });
     </script>
+    <script src="/static/js/app.js"></script>
   </body>
 </html>

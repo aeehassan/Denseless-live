@@ -46,19 +46,21 @@ logger = logging.getLogger(__name__)
 # GET & POST /auth/signup
 # ─────────────────────────────────────────────────────────────────────────────
 
+
 @router.get("/signup", summary="Serve the signup HTML page")
 async def serve_signup_page(request: Request):
     # TO ENABLE IN FUTURE: Uncomment the lines below and delete the HTMLResponse return.
-    
+
     # return templates.TemplateResponse(
-    #     request=request, 
-    #     name="signup.html", 
+    #     request=request,
+    #     name="signup.html",
     #     context={"request": request}
     # )
     return HTMLResponse(
-        content="<h1 style='text-align: center; margin-top: 20%; font-family: sans-serif;'>Signup is unavailable at this time.</h1>", 
-        status_code=status.HTTP_503_SERVICE_UNAVAILABLE
+        content="<h1 style='text-align: center; margin-top: 20%; font-family: sans-serif;'>Signup is unavailable at this time.</h1>",
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
     )
+
 
 @router.post(
     "/signup",
@@ -68,12 +70,12 @@ async def serve_signup_page(request: Request):
 )
 async def signup(payload: SignupRequest):
     # TO ENABLE IN FUTURE: Delete the HTTPException below and uncomment the logic.
-    
+
     raise HTTPException(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-        detail="Signup is unavailable at this time."
+        detail="Signup is unavailable at this time.",
     )
-    
+
     # --- COMMENTED OUT LOGIC ---
     # # 1. Use the client-provided ID (No server-side generation)
     # user_row = {
@@ -415,5 +417,8 @@ async def delete_account(current_user: dict = Depends(get_current_user)):
     response_model=SuccessResponse,
     summary="Handle user logout",
 )
-async def logout():
+async def logout(response: Response):
+    # This instructs the browser to immediately destroy the HttpOnly cookie
+    response.delete_cookie("access_token")
+
     return SuccessResponse(message="Logout successful. Proceed to redirect.")

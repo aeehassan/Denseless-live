@@ -1,0 +1,1288 @@
+<!doctype html>
+<html lang="en" class="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Denseless - Analytics & Profile</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = {
+        darkMode: "class",
+        theme: {
+          extend: {
+            colors: {
+              "on-surface-variant": "#494551",
+              "tertiary-fixed-dim": "#e7c365",
+              "error-container": "#ffdad6",
+              "surface-container-high": "#ebe6ee",
+              "on-primary-fixed": "#22005d",
+              "on-tertiary-fixed": "#241a00",
+              background: "#fdf8ff",
+              "on-error-container": "#93000a",
+              "secondary-container": "#e0d4fd",
+              "primary-fixed": "#e9ddff",
+              "secondary-fixed-dim": "#cdc0e8",
+              "inverse-on-surface": "#f4eff7",
+              "surface-variant": "#e6e1e9",
+              "surface-container": "#f1ecf4",
+              tertiary: "#765b00",
+              "surface-container-lowest": "#ffffff",
+              "surface-tint": "#6750a4",
+              "primary-fixed-dim": "#cfbdff",
+              "outline-variant": "#cbc4d2",
+              primary: "#4f388a",
+              "tertiary-fixed": "#ffdf93",
+              "on-secondary-fixed-variant": "#4a4263",
+              "on-background": "#1c1b20",
+              "surface-dim": "#ddd8e0",
+              "on-primary-container": "#e0d2ff",
+              surface: "#fdf8ff",
+              "surface-container-low": "#f7f2fa",
+              "on-tertiary-fixed-variant": "#594400",
+              outline: "#7a7582",
+              "on-secondary": "#ffffff",
+              "on-tertiary": "#ffffff",
+              "tertiary-container": "#c9a74d",
+              "secondary-fixed": "#e8ddff",
+              "on-tertiary-container": "#503d00",
+              error: "#ba1a1a",
+              "primary-container": "#6750a4",
+              "on-error": "#ffffff",
+              "on-secondary-container": "#635a7c",
+              "inverse-surface": "#312f35",
+              secondary: "#63597c",
+              "inverse-primary": "#cfbdff",
+              "on-primary-fixed-variant": "#4e378a",
+              "surface-bright": "#fdf8ff",
+              "on-secondary-fixed": "#1e1635",
+              "surface-container-highest": "#e6e1e9",
+              "on-surface": "#1c1b20",
+              "on-primary": "#ffffff",
+            },
+            borderRadius: {
+              DEFAULT: "0.125rem",
+              lg: "0.25rem",
+              xl: "0.5rem",
+              full: "0.75rem",
+            },
+            spacing: {
+              xl: "80px",
+              base: "4px",
+              margin: "40px",
+              md: "24px",
+              sm: "16px",
+              gutter: "24px",
+              xs: "8px",
+              lg: "48px",
+            },
+            fontFamily: {
+              "body-lg": ["Roboto"],
+              h2: ["Inter"],
+              "body-md": ["Roboto"],
+              h1: ["Inter"],
+              "body-sm": ["Roboto"],
+              "label-caps": ["Nunito"],
+              h3: ["Inter"],
+            },
+            fontSize: {
+              "label-caps": [
+                "12px",
+                { lineHeight: "1", letterSpacing: "0.05em", fontWeight: "600" },
+              ],
+              "body-md": [
+                "16px",
+                { lineHeight: "1.6", letterSpacing: "0", fontWeight: "400" },
+              ],
+              "body-lg": [
+                "18px",
+                { lineHeight: "1.6", letterSpacing: "0", fontWeight: "400" },
+              ],
+              h3: [
+                "24px",
+                { lineHeight: "1.4", letterSpacing: "0", fontWeight: "600" },
+              ],
+              h1: [
+                "40px",
+                {
+                  lineHeight: "1.2",
+                  letterSpacing: "-0.02em",
+                  fontWeight: "700",
+                },
+              ],
+              h2: [
+                "32px",
+                {
+                  lineHeight: "1.3",
+                  letterSpacing: "-0.01em",
+                  fontWeight: "600",
+                },
+              ],
+              "body-sm": [
+                "14px",
+                { lineHeight: "1.5", letterSpacing: "0", fontWeight: "400" },
+              ],
+            },
+          },
+        },
+      };
+    </script>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto:wght@400;500;700&family=Nunito:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      .material-symbols-outlined {
+        font-variation-settings:
+          "FILL" 0,
+          "wght" 400,
+          "GRAD" 0,
+          "opsz" 24;
+      }
+
+      ::-webkit-scrollbar {
+        display: none;
+      }
+      html,
+      body,
+      .scrollable-container,
+      .overflow-y-auto,
+      .overflow-x-auto {
+        scrollbar-width: none;
+        -ms-overflow-style: none;
+      }
+
+      /* Desktop Sidebar Collapse Styles */
+      .sidebar-collapsed {
+        width: 72px !important;
+      }
+
+      .sidebar-collapsed .nav-text {
+        display: none !important;
+      }
+
+      .sidebar-collapsed .nav-label-content {
+        display: none !important;
+      }
+
+      .sidebar-collapsed .px-md.mb-md .flex.items-center.gap-xs {
+        flex-direction: column;
+        gap: 16px;
+      }
+
+      .sidebar-collapsed a,
+      .sidebar-collapsed button {
+        justify-content: center !important;
+        padding-left: 0 !important;
+        padding-right: 0 !important;
+      }
+
+      .sidebar-collapsed .px-md,
+      .sidebar-collapsed .px-sm {
+        padding-left: 0.5rem !important;
+        padding-right: 0.5rem !important;
+      }
+
+      .sidebar-collapsed li {
+        padding-left: 0.5rem !important;
+        padding-right: 0.5rem !important;
+      }
+
+      .sidebar-collapsed .border-l-4 {
+        border-left-width: 4px !important;
+        border-radius: 0.25rem !important;
+        margin-left: 0 !important;
+      }
+
+      /* Mobile Drawer Styles */
+      .mobile-drawer {
+        transform: translateX(-100%);
+        transition: transform 0.3s ease-in-out;
+      }
+
+      .mobile-drawer.open {
+        transform: translateX(0);
+      }
+
+      .mobile-drawer-overlay {
+        opacity: 0;
+        visibility: hidden;
+        transition:
+          opacity 0.3s ease-in-out,
+          visibility 0.3s ease-in-out;
+      }
+
+      .mobile-drawer-overlay.open {
+        opacity: 1;
+        visibility: visible;
+      }
+
+      /* Level 1 Container Depth */
+      .level-1-container {
+        border: 1px solid #cbc4d2;
+        background-color: #ffffff;
+        border-radius: 0.75rem;
+        box-shadow: none;
+      }
+    </style>
+  </head>
+  <body class="bg-background text-on-background font-body-md min-h-screen flex">
+    <!-- Desktop Sidebar (hidden on mobile) -->
+    <nav
+      id="desktop-sidebar"
+      class="hidden md:flex flex-col h-screen w-64 py-md gap-sm bg-surface-container-low border-r border-outline-variant shrink-0 z-50 sticky top-0 transition-all duration-300"
+    >
+      <!-- Logo Section -->
+      <div class="px-md mb-md">
+        <div class="flex items-center gap-xs flex-row-reverse justify-between">
+          <button
+            id="sidebar-toggle"
+            class="p-1 hover:bg-surface-container rounded-full text-on-surface-variant transition-transform"
+          >
+            <span class="material-symbols-outlined text-[20px]"
+              >chevron_left</span
+            >
+          </button>
+          <span
+            class="material-symbols-outlined text-primary text-[32px]"
+            style="font-variation-settings: &quot;FILL&quot; 1"
+            >auto_stories</span
+          >
+          <div class="flex flex-col nav-label-content">
+            <span class="font-h3 text-h3 font-semibold text-primary"
+              >Denseless</span
+            >
+            <span
+              class="font-label-caps text-label-caps text-on-surface-variant"
+              >Academic Assistant</span
+            >
+          </div>
+        </div>
+      </div>
+
+      <!-- Navigation Links -->
+      <div class="flex-1 flex flex-col gap-base px-xs overflow-y-auto">
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+          href="/dashboard"
+        >
+          <span class="material-symbols-outlined">dashboard</span>
+          <span class="font-label-caps text-label-caps nav-text"
+            >Dashboard</span
+          >
+        </a>
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+          href="/library"
+        >
+          <span class="material-symbols-outlined">library_books</span>
+          <span class="font-label-caps text-label-caps nav-text">Library</span>
+        </a>
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg transition-all text-on-surface-variant"
+          href="/workspace"
+        >
+          <span
+            class="material-symbols-outlined"
+            style="font-variation-settings: &quot;FILL&quot; 1"
+            >auto_awesome</span
+          >
+          <span class="font-label-caps text-label-caps nav-text"
+            >AI Workspace</span
+          >
+        </a>
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+          href="/quizzes"
+        >
+          <span class="material-symbols-outlined">quiz</span>
+          <span class="font-label-caps text-label-caps nav-text">Quizzes</span>
+        </a>
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg text-primary font-bold border-l-4 border-primary bg-surface-container-high"
+          href="/analytics"
+        >
+          <span
+            class="material-symbols-outlined"
+            style="font-variation-settings: &quot;FILL&quot; 1"
+            >insights</span
+          >
+          <span class="font-label-caps text-label-caps nav-text"
+            >Analytics</span
+          >
+        </a>
+      </div>
+
+      <!-- Bottom Navigation -->
+      <div
+        class="mt-auto flex flex-col gap-base px-xs border-t border-outline-variant pt-sm"
+      >
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+          href="#"
+        >
+          <span class="material-symbols-outlined">settings</span>
+          <span class="font-label-caps text-label-caps nav-text">Settings</span>
+        </a>
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+          href="#"
+        >
+          <span class="material-symbols-outlined">help</span>
+          <span class="font-label-caps text-label-caps nav-text">Help</span>
+        </a>
+        <a
+          class="logout-btn flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+          href="#"
+        >
+          <span class="material-symbols-outlined">logout</span>
+          <span class="font-label-caps text-label-caps nav-text">Logout</span>
+        </a>
+      </div>
+    </nav>
+
+    <!-- Mobile Drawer Overlay -->
+    <div
+      id="mobile-drawer-overlay"
+      class="mobile-drawer-overlay fixed inset-0 bg-black/50 z-40 md:hidden"
+    ></div>
+
+    <!-- Mobile Drawer -->
+    <nav
+      id="mobile-drawer"
+      class="mobile-drawer fixed top-0 left-0 h-full w-72 bg-surface-container-low border-r border-outline-variant z-50 md:hidden flex flex-col"
+    >
+      <!-- Mobile Drawer Header -->
+      <div class="px-md py-md border-b border-outline-variant">
+        <div class="flex items-center justify-end">
+          <div class="hidden flex items-center gap-xs">
+            <span
+              class="material-symbols-outlined text-primary text-[32px]"
+              style="font-variation-settings: &quot;FILL&quot; 1"
+              >auto_stories</span
+            >
+            <div class="flex flex-col">
+              <span class="font-h1 text-h1 font-semibold text-primary"
+                >Denseless</span
+              >
+              <span
+                class="font-label-caps text-label-caps text-on-surface-variant"
+                >Academic Assistant</span
+              >
+            </div>
+          </div>
+          <button
+            id="mobile-drawer-close"
+            class="p-1 hover:bg-surface-container rounded-full text-on-surface-variant transition-transform"
+          >
+            <span class="material-symbols-outlined text-[20px]">close</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Mobile Navigation Links -->
+      <div class="flex-1 flex flex-col gap-base px-xs overflow-y-auto py-md">
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+          href="/dashboard"
+        >
+          <span class="material-symbols-outlined">dashboard</span>
+          <span class="font-label-caps text-label-caps">Dashboard</span>
+        </a>
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+          href="/library"
+        >
+          <span class="material-symbols-outlined">library_books</span>
+          <span class="font-label-caps text-label-caps">Library</span>
+        </a>
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg transition-all text-on-surface-variant"
+          href="/workspace"
+        >
+          <span
+            class="material-symbols-outlined"
+            style="font-variation-settings: &quot;FILL&quot; 1"
+            >auto_awesome</span
+          >
+          <span class="font-label-caps text-label-caps">AI Workspace</span>
+        </a>
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+          href="/quizzes"
+        >
+          <span class="material-symbols-outlined">quiz</span>
+          <span class="font-label-caps text-label-caps">Quizzes</span>
+        </a>
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg text-primary font-bold border-l-4 border-primary bg-surface-container-high"
+          href="/analytics"
+        >
+          <span
+            class="material-symbols-outlined"
+            style="font-variation-settings: &quot;FILL&quot; 1"
+            >insights</span
+          >
+          <span class="font-label-caps text-label-caps">Analytics</span>
+        </a>
+      </div>
+
+      <!-- Mobile Bottom Navigation -->
+      <div
+        class="mt-auto flex flex-col gap-base px-xs border-t border-outline-variant pt-sm pb-md"
+      >
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+          href="#"
+        >
+          <span class="material-symbols-outlined">settings</span>
+          <span class="font-label-caps text-label-caps">Settings</span>
+        </a>
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+          href="#"
+        >
+          <span class="material-symbols-outlined">help</span>
+          <span class="font-label-caps text-label-caps">Help</span>
+        </a>
+        <a
+          class="logout-btn flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+          href="#"
+        >
+          <span class="material-symbols-outlined">logout</span>
+          <span class="font-label-caps text-label-caps">Logout</span>
+        </a>
+      </div>
+    </nav>
+
+    <!-- Topic Detail Modal Overlay -->
+    <div
+      id="topic-modal-overlay"
+      class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center hidden opacity-0 transition-opacity duration-300"
+    >
+      <div
+        class="bg-surface-container-lowest w-full max-w-2xl mx-md rounded-xl border border-outline-variant shadow-lg flex flex-col max-h-[90vh] overflow-hidden"
+      >
+        <!-- Modal Header -->
+        <div
+          class="px-md py-sm border-b border-outline-variant flex justify-between items-center bg-surface-container-low"
+        >
+          <h2 id="modal-topic-title" class="font-h3 text-h3 text-on-surface">
+            Cellular Respiration
+          </h2>
+          <button
+            id="close-topic-modal"
+            class="p-1 hover:bg-surface-container rounded-full text-on-surface-variant transition-colors flex items-center justify-center"
+          >
+            <span class="material-symbols-outlined">close</span>
+          </button>
+        </div>
+
+        <!-- Modal Body -->
+        <div class="p-md overflow-y-auto space-y-md">
+          <div>
+            <h3
+              class="font-label-caps text-label-caps text-on-surface-variant mb-sm"
+            >
+              Strong and Weak Areas
+            </h3>
+            <div class="space-y-sm">
+              <div>
+                <span
+                  class="font-body-sm text-body-sm font-semibold text-error mb-xs block"
+                  >Weak Areas</span
+                >
+                <div id="modal-weak-areas" class="flex flex-wrap gap-xs"></div>
+              </div>
+              <div>
+                <span
+                  class="font-body-sm text-body-sm font-semibold text-primary mb-xs block"
+                  >Strong Areas</span
+                >
+                <div
+                  id="modal-strong-areas"
+                  class="flex flex-wrap gap-xs"
+                ></div>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <h3
+              class="font-label-caps text-label-caps text-on-surface-variant mb-sm"
+            >
+              Comprehension &amp; Retention Scores
+            </h3>
+            <div
+              class="border border-outline-variant rounded-xl overflow-hidden"
+            >
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr
+                    class="bg-surface-container-low border-b border-outline-variant"
+                  >
+                    <th
+                      class="p-sm font-label-caps text-label-caps text-on-surface-variant"
+                    >
+                      Test
+                    </th>
+                    <th
+                      class="p-sm font-label-caps text-label-caps text-on-surface-variant"
+                    >
+                      Type
+                    </th>
+                    <th
+                      class="p-sm font-label-caps text-label-caps text-on-surface-variant text-right"
+                    >
+                      Score
+                    </th>
+                  </tr>
+                </thead>
+                <tbody
+                  id="modal-score-rows"
+                  class="font-body-sm text-body-sm"
+                ></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Modal Footer -->
+        <div
+          class="p-md border-t border-outline-variant flex justify-end bg-surface-container-lowest"
+        >
+          <button
+            id="dismiss-topic-modal"
+            class="px-md py-xs bg-primary text-on-primary rounded-full font-label-caps text-label-caps hover:opacity-90 transition-opacity"
+          >
+            Dismiss
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Token History Modal Overlay -->
+    <div
+      id="token-modal-overlay"
+      class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center hidden opacity-0 transition-opacity duration-300"
+    >
+      <div
+        class="bg-surface-container-lowest border border-outline-variant rounded-2xl w-full max-w-xl p-lg relative mx-md shadow-2xl flex flex-col max-h-[85vh]"
+      >
+        <!-- Header -->
+        <div class="flex justify-between items-start mb-md">
+          <div>
+            <span
+              class="font-label-caps text-label-caps text-primary bg-primary-container/20 px-sm py-xs rounded-full uppercase font-bold"
+              >Billing & Usage</span
+            >
+            <h2 class="font-h2 text-h2 text-on-surface mt-xs">
+              Historical Token expenditure
+            </h2>
+          </div>
+          <button
+            id="close-token-modal"
+            class="p-1 hover:bg-surface-container rounded-full text-on-surface-variant transition-colors flex items-center justify-center"
+          >
+            <span class="material-symbols-outlined text-[24px]">close</span>
+          </button>
+        </div>
+
+        <!-- Timeline Scrollable Content -->
+        <div
+          class="flex-grow overflow-y-auto space-y-md pr-xs scrollable-container"
+        >
+          <div
+            class="bg-surface-container-low border border-outline-variant rounded-xl p-md"
+          >
+            <p class="font-body-sm text-body-sm text-on-surface-variant mb-sm">
+              Select a date range to view token activity.
+            </p>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-sm">
+              <div class="flex flex-col gap-xs">
+                <label
+                  for="token-range-start"
+                  class="font-label-caps text-label-caps text-on-surface-variant"
+                  >Start date</label
+                >
+                <input
+                  id="token-range-start"
+                  type="date"
+                  class="w-full bg-surface-container-lowest border border-outline-variant rounded-lg px-sm py-xs font-body-sm text-body-sm text-on-surface focus:ring-2 focus:ring-primary focus:outline-none"
+                />
+              </div>
+              <div class="flex flex-col gap-xs">
+                <label
+                  for="token-range-end"
+                  class="font-label-caps text-label-caps text-on-surface-variant"
+                  >End date</label
+                >
+                <input
+                  id="token-range-end"
+                  type="date"
+                  class="w-full bg-surface-container-lowest border border-outline-variant rounded-lg px-sm py-xs font-body-sm text-body-sm text-on-surface focus:ring-2 focus:ring-primary focus:outline-none"
+                />
+              </div>
+            </div>
+            <div class="flex items-center justify-between gap-sm mt-md">
+              <p
+                id="token-date-range-message"
+                class="font-body-sm text-body-sm text-error"
+                aria-live="polite"
+              ></p>
+              <button
+                id="apply-token-date-range"
+                class="ml-auto px-md py-xs bg-primary text-on-primary rounded-lg font-label-caps text-label-caps hover:opacity-90 transition-opacity"
+              >
+                Apply range
+              </button>
+            </div>
+          </div>
+
+          <!-- Timeline container -->
+          <div
+            id="timeline-container"
+            class="relative pl-6 border-l-2 border-outline-variant space-y-md py-sm"
+          >
+            <!-- Dynamically populated timeline cards -->
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Main Content Area -->
+    <main
+      class="flex-grow relative min-h-screen flex-1 flex flex-col overflow-hidden"
+    >
+      <!-- Top App Bar -->
+      <header
+        class="bg-surface-container-lowest border-b border-outline-variant top-0 z-30 flex justify-between items-center px-md h-16 w-full sticky"
+      >
+        <div class="flex items-center gap-md">
+          <!-- Mobile Menu Trigger -->
+          <button
+            id="mobile-menu-trigger"
+            class="md:hidden text-on-surface-variant hover:text-on-surface"
+          >
+            <span class="material-symbols-outlined">menu</span>
+          </button>
+          <!-- Mobile Logo (visible only on mobile) -->
+          <div class="md:hidden flex items-center gap-xs">
+            <span
+              class="material-symbols-outlined text-primary text-[24px]"
+              style="font-variation-settings: &quot;FILL&quot; 1"
+              >auto_stories</span
+            >
+            <span class="font-h3 text-h3 font-bold text-primary"
+              >Denseless</span
+            >
+          </div>
+        </div>
+        <div class="flex items-center gap-md">
+          <!-- Token Badge (hidden on mobile) -->
+          <div
+            id="header-token-badge-container"
+            class="hidden sm:flex items-center gap-xs text-primary font-body-sm text-body-sm bg-primary-container/10 px-sm py-xs rounded-full cursor-pointer hover:bg-primary-container/20 transition-colors"
+          >
+            <span class="material-symbols-outlined text-[16px]">toll</span>
+            <span id="header-token-badge"
+              >{{ tokens_remaining }} Tokens Remaining</span
+            >
+          </div>
+          <!-- Account -->
+          <button
+            class="text-on-surface-variant hover:bg-surface-container-high transition-colors p-xs rounded-full"
+          >
+            <span class="material-symbols-outlined">account_circle</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Content Canvas -->
+      <div class="flex-1 overflow-y-auto p-md lg:p-lg">
+        <div class="max-w-7xl mx-auto space-y-lg">
+          <!-- Page Header -->
+          <div>
+            <h1 class="font-h1 text-h1 text-on-background">
+              Learner Profile & Analytics
+            </h1>
+            <p class="font-body-lg text-body-lg text-on-surface-variant mt-xs">
+              Track your academic progress and manage your learning preferences.
+            </p>
+          </div>
+
+          <!-- Bento Grid Layout -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-md">
+            <!-- Topic Mastery (Col Span 8) -->
+            <div
+              class="col-span-1 lg:col-span-8 level-1-container p-md flex flex-col"
+            >
+              <div class="flex justify-between items-center mb-md">
+                <h2 class="font-h3 text-h3 text-on-background">
+                  Topic Performance
+                </h2>
+                <span class="material-symbols-outlined text-outline">tune</span>
+              </div>
+              <div
+                id="course-filter-tabs"
+                class="flex gap-sm mb-md overflow-x-auto pb-xs"
+              >
+                <!-- Populated dynamically -->
+              </div>
+              <!-- Topic rows – rendered by renderAnalytics() -->
+              <div
+                id="topic-performance-rows"
+                class="grid grid-cols-1 gap-md flex-1"
+              >
+                <div class="flex flex-col gap-sm">
+                  <!-- Populated dynamically -->
+                </div>
+              </div>
+            </div>
+
+            <!-- Learning Pace Settings (Col Span 4) -->
+            <div
+              class="col-span-1 lg:col-span-4 level-1-container flex flex-col p-sm"
+            >
+              <h2
+                class="font-h3 text-h3 text-on-background mb-md flex items-center gap-xs"
+              >
+                <span class="material-symbols-outlined">speed</span>
+                Learning Pace
+              </h2>
+              <p
+                class="font-body-sm text-body-sm text-on-surface-variant mb-md"
+              >
+                Adjust how AI condenses notes based on your preferred review
+                speed.
+              </p>
+              <!-- prettier-ignore -->
+              <div class="flex-1 space-y-xs">
+                <label
+                  class="flex items-start gap-sm rounded-lg border border-transparent cursor-pointer hover:bg-surface-container transition-colors p-xs has-[:checked]:bg-surface-container-low has-[:checked]:border-outline-variant"
+                >
+                  <input
+                    {%
+                    if
+                    learning_pace=="fast"
+                    %}checked{%
+                    endif
+                    %}
+                    class="mt-xs text-primary focus:ring-primary"
+                    name="pace"
+                    type="radio"
+                    value="fast"
+                  />
+                  <div>
+                    <span
+                      class="font-body-md text-body-md font-semibold text-on-surface block"
+                      >Fast (Summary)</span
+                    >
+                    <span
+                      class="font-body-sm text-body-sm text-on-surface-variant"
+                      >High-level bullet points, skipping nuanced
+                      examples.</span
+                    >
+                  </div>
+                </label>
+                <label
+                  class="flex items-start gap-sm rounded-lg border border-transparent hover:bg-surface-container transition-colors cursor-pointer p-xs has-[:checked]:bg-surface-container-low has-[:checked]:border-outline-variant"
+                >
+                  <input
+                    {%
+                    if
+                    learning_pace=="average"
+                    %}checked{%
+                    endif
+                    %}
+                    class="mt-xs text-primary focus:ring-primary"
+                    name="pace"
+                    type="radio"
+                    value="average"
+                  />
+                  <div>
+                    <span
+                      class="font-body-md text-body-md font-semibold text-on-surface block"
+                      >Average (Standard)</span
+                    >
+                    <span
+                      class="font-body-sm text-body-sm text-on-surface-variant"
+                      >Balanced mix of key concepts and critical examples.</span
+                    >
+                  </div>
+                </label>
+                <label
+                  class="flex items-start gap-sm rounded-lg border border-transparent hover:bg-surface-container transition-colors cursor-pointer p-xs has-[:checked]:bg-surface-container-low has-[:checked]:border-outline-variant"
+                >
+                  <input
+                    {%
+                    if
+                    learning_pace=="slow"
+                    %}checked{%
+                    endif
+                    %}
+                    class="mt-xs text-primary focus:ring-primary"
+                    name="pace"
+                    type="radio"
+                    value="slow"
+                  />
+                  <div>
+                    <span
+                      class="font-body-md text-body-md font-semibold text-on-surface block"
+                      >Slow (Deep Dive)</span
+                    >
+                    <span
+                      class="font-body-sm text-body-sm text-on-surface-variant"
+                      >Detailed explanations with step-by-step breakdowns.</span
+                    >
+                  </div>
+                </label>
+              </div>
+            </div>
+
+            <!-- Token History (Col Span 12) -->
+            <div
+              class="col-span-1 lg:col-span-12 level-1-container overflow-hidden"
+            >
+              <div
+                class="p-md border-b border-outline-variant flex justify-between items-center bg-surface-container-low"
+              >
+                <h2 class="font-h3 text-h3 text-on-background">
+                  Token History
+                </h2>
+                <button
+                  id="view-all-tokens"
+                  class="font-label-caps text-label-caps text-primary hover:text-primary-container transition-colors"
+                >
+                  View All
+                </button>
+              </div>
+              <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                  <thead>
+                    <tr class="bg-surface border-b border-outline-variant">
+                      <th
+                        class="p-sm font-label-caps text-label-caps text-on-surface-variant font-semibold"
+                      >
+                        Date
+                      </th>
+                      <th
+                        class="p-sm font-label-caps text-label-caps text-on-surface-variant font-semibold text-right"
+                      >
+                        Input Tokens
+                      </th>
+                      <th
+                        class="p-sm font-label-caps text-label-caps text-on-surface-variant font-semibold text-right"
+                      >
+                        Output Tokens
+                      </th>
+                      <th
+                        class="p-sm font-label-caps text-label-caps text-on-surface-variant font-semibold text-right"
+                      >
+                        Total Tokens
+                      </th>
+                    </tr>
+                  </thead>
+                  <!-- Token table rows – rendered by renderAnalytics() -->
+                  <tbody
+                    id="token-history-tbody"
+                    class="font-body-sm text-body-sm text-on-surface"
+                  >
+                    {% for token in token_history %}
+                    <tr class="border-b border-outline-variant last:border-0">
+                      <td class="p-sm">{{ token.date }}</td>
+                      <td class="p-sm text-right">{{ token.input_tokens }}</td>
+                      <td class="p-sm text-right">{{ token.output_tokens }}</td>
+                      <td class="p-sm text-right font-bold">
+                        {{ token.total_tokens }}
+                      </td>
+                    </tr>
+                    {% endfor %}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Revision History (Col Span 12) -->
+            <div class="col-span-1 lg:col-span-12 level-1-container p-md">
+              <h2 class="font-h3 text-h3 text-on-background mb-md">
+                Recent Revision Feedback
+              </h2>
+              <!-- Revision feedback items – rendered by renderAnalytics() -->
+              <div id="revision-feedback-list" class="space-y-sm">
+                {% for item in recent_feedback %}
+                <div
+                  class="p-sm bg-surface-container-low border border-outline-variant rounded-lg"
+                >
+                  <div class="flex justify-between items-center mb-xs">
+                    <span class="font-label-caps text-label-caps text-primary"
+                      >{{ item.course_name }}</span
+                    >
+                    <span
+                      class="font-body-sm text-body-sm text-on-surface-variant"
+                      >{{ item.days_ago }}</span
+                    >
+                  </div>
+                  <p class="font-body-md text-body-md text-on-surface">
+                    {{ item.feedback }}
+                  </p>
+                </div>
+                {% endfor %}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <script id="courses-data" type="application/json">
+      {{ courses | tojson | safe }}
+    </script>
+    <script>
+      // =========================================================================
+      // DENSELESS — ANALYTICS STATE ENGINE
+      // =========================================================================
+
+      const AppState = {
+        courses: [], // Hydrated from Jinja2
+        activeCourseId: "all",
+        tokenDateRange: {
+          start: "",
+          end: "",
+        },
+      };
+
+      // =========================================================================
+      // DATA FETCHING & API CALLS
+      // =========================================================================
+
+      // Concept: Asynchronous Fetch. We pause execution (await) until the server responds.
+      async function fetchTopicDetails(topicId) {
+        try {
+          const response = await fetch(`/analytics/topics/${topicId}`);
+          if (!response.ok) throw new Error("Failed to fetch topic details.");
+          return await response.json();
+        } catch (error) {
+          console.error(error);
+          alert("Unable to load topic details. Please try again.");
+          return null;
+        }
+      }
+
+      async function fetchTokenTimeline(startDate, endDate) {
+        try {
+          const response = await fetch(
+            `/analytics/token-history/range?start_date=${startDate}&end_date=${endDate}`,
+          );
+          if (!response.ok) {
+            const errorData = await response.json();
+            throw new Error(errorData.detail || "Failed to fetch timeline.");
+          }
+          return await response.json();
+        } catch (error) {
+          console.error(error);
+          document.getElementById("token-date-range-message").textContent =
+            error.message;
+          return null;
+        }
+      }
+
+      async function updateLearningPace(paceValue) {
+        try {
+          const response = await fetch(`/analytics/learning-pace`, {
+            method: "PATCH",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ learning_pace: paceValue }),
+          });
+          if (!response.ok) throw new Error("Failed to update learning pace.");
+          // Optional: show a success toast here
+        } catch (error) {
+          console.error(error);
+          alert("Network error. Your learning pace may not have been saved.");
+        }
+      }
+
+      // =========================================================================
+      // RENDER LOGIC
+      // =========================================================================
+
+      function renderAnalytics() {
+        const { courses, activeCourseId } = AppState;
+
+        // --- Course Filters Tabs ---
+        const courseFilterTabs = document.getElementById("course-filter-tabs");
+        if (courseFilterTabs) {
+          courseFilterTabs.innerHTML = "";
+
+          // "All Courses" Button
+          const allBtn = document.createElement("button");
+          allBtn.className = `px-sm py-1.5 rounded-full font-label-caps text-label-caps whitespace-nowrap transition-colors ${
+            activeCourseId === "all"
+              ? "bg-primary text-on-primary"
+              : "bg-surface-container-low border border-outline-variant text-on-surface-variant hover:bg-surface-container"
+          }`;
+          allBtn.textContent = "All Courses";
+          allBtn.addEventListener("click", () => {
+            AppState.activeCourseId = "all";
+            renderAnalytics();
+          });
+          courseFilterTabs.appendChild(allBtn);
+
+          // Individual Course Buttons
+          courses.forEach((course) => {
+            const isActive = course.id === activeCourseId;
+            const button = document.createElement("button");
+            button.className = `px-sm py-1.5 rounded-full font-label-caps text-label-caps whitespace-nowrap transition-colors ${
+              isActive
+                ? "bg-primary text-on-primary"
+                : "bg-surface-container-low border border-outline-variant text-on-surface-variant hover:bg-surface-container"
+            }`;
+            button.textContent = course.name;
+            button.addEventListener("click", () => {
+              AppState.activeCourseId = course.id;
+              renderAnalytics();
+            });
+            courseFilterTabs.appendChild(button);
+          });
+        }
+
+        // --- Topic Performance Rows ---
+        const topicRows = document.getElementById("topic-performance-rows");
+        if (topicRows) {
+          const inner = document.createElement("div");
+          inner.className = "flex flex-col gap-sm";
+
+          let visibleTopics = [];
+          if (activeCourseId === "all") {
+            // Flatten all topics from all courses
+            courses.forEach((c) => visibleTopics.push(...c.topics));
+          } else {
+            const activeCourse = courses.find((c) => c.id === activeCourseId);
+            if (activeCourse) visibleTopics = activeCourse.topics;
+          }
+
+          if (visibleTopics.length === 0) {
+            inner.innerHTML =
+              '<p class="py-md text-center font-body-sm text-on-surface-variant">No topics available.</p>';
+          }
+
+          visibleTopics.forEach((topic) => {
+            const row = document.createElement("div");
+            row.className =
+              "flex items-center justify-between p-sm rounded-lg bg-surface-container-low border border-outline-variant hover:border-primary cursor-pointer transition-colors duration-200";
+            row.innerHTML = `
+        <div class="flex items-center justify-between w-full">
+          <span class="font-body-md text-body-md font-semibold text-on-surface">${topic.title}</span>
+          <span class="material-symbols-outlined text-[20px] text-on-surface-variant">arrow_forward</span>
+        </div>`;
+
+            row.addEventListener("click", async () => {
+              const modal = document.getElementById("topic-modal-overlay");
+              document.getElementById("modal-topic-title").textContent =
+                "Loading...";
+
+              // Open modal instantly for UX
+              modal.classList.remove("hidden");
+              setTimeout(() => modal.classList.remove("opacity-0"), 10);
+
+              // Fetch real data
+              const data = await fetchTopicDetails(topic.id);
+              if (!data) {
+                closeTopicModal();
+                return;
+              }
+
+              // Populate modal with fetched data
+              document.getElementById("modal-topic-title").textContent =
+                data.title;
+
+              const strongCont = document.getElementById("modal-strong-areas");
+              strongCont.innerHTML =
+                data.strong_areas.length > 0
+                  ? data.strong_areas
+                      .map(
+                        (a) =>
+                          `<span class="px-sm py-1 rounded-full bg-primary-container text-on-primary-container font-body-sm text-[12px]">${a}</span>`,
+                      )
+                      .join("")
+                  : '<span class="font-body-sm text-body-sm text-on-surface-variant">None recorded</span>';
+
+              const weakCont = document.getElementById("modal-weak-areas");
+              weakCont.innerHTML =
+                data.weak_areas.length > 0
+                  ? data.weak_areas
+                      .map(
+                        (a) =>
+                          `<span class="px-sm py-1 rounded-full bg-error-container text-on-error-container font-body-sm text-[12px]">${a}</span>`,
+                      )
+                      .join("")
+                  : '<span class="font-body-sm text-body-sm text-on-surface-variant">None recorded</span>';
+
+              const scoreRows = document.getElementById("modal-score-rows");
+              scoreRows.innerHTML = data.scores
+                .map(
+                  (assessment, index) => `
+            <tr class="${index < data.scores.length - 1 ? "border-b border-outline-variant " : ""}bg-surface-container-lowest">
+              <td class="p-sm text-on-surface capitalize">${assessment.test}</td>
+              <td class="p-sm text-on-surface-variant">${assessment.type}</td>
+              <td class="p-sm text-right font-semibold">${assessment.score}</td>
+            </tr>`,
+                )
+                .join("");
+            });
+            inner.appendChild(row);
+          });
+
+          topicRows.innerHTML = "";
+          topicRows.appendChild(inner);
+        }
+      }
+
+      // =========================================================================
+      // INIT & EVENT LISTENERS
+      // =========================================================================
+      document.addEventListener("DOMContentLoaded", () => {
+        // 1. Hydrate AppState from Jinja2 injected JSON
+        const coursesDataScript = document.getElementById("courses-data");
+        if (coursesDataScript) {
+          try {
+            AppState.courses = JSON.parse(coursesDataScript.textContent);
+          } catch (e) {
+            console.error("Failed to parse courses data:", e);
+          }
+        }
+
+        // Render the UI
+        renderAnalytics();
+
+        // 2. Setup Learning Pace Listeners
+        // Note: Ensure your HTML inputs have value="fast", value="average", value="slow"
+        document.querySelectorAll('input[name="pace"]').forEach((radio) => {
+          radio.addEventListener("change", (e) => {
+            if (e.target.checked) {
+              updateLearningPace(e.target.value);
+            }
+          });
+        });
+
+        // 3. Topic Modal Close Handlers
+        const topicModal = document.getElementById("topic-modal-overlay");
+        window.closeTopicModal = function () {
+          if (topicModal) {
+            topicModal.classList.add("opacity-0");
+            setTimeout(() => {
+              topicModal.classList.add("hidden");
+            }, 300);
+          }
+        };
+        document
+          .getElementById("close-topic-modal")
+          ?.addEventListener("click", closeTopicModal);
+        document
+          .getElementById("dismiss-topic-modal")
+          ?.addEventListener("click", closeTopicModal);
+
+        // --- Token Modal Open/Close Logic ---
+        const tokenModal = document.getElementById("token-modal-overlay");
+        const viewAllTokensBtn = document.getElementById("view-all-tokens");
+        const tokenBadgeContainer = document.getElementById(
+          "header-token-badge-container",
+        );
+        const closeTokenBtn = document.getElementById("close-token-modal");
+
+        function openTokenModal() {
+          if (tokenModal) {
+            tokenModal.classList.remove("hidden");
+            // Tiny timeout ensures the display:block applies before fading in opacity
+            setTimeout(() => {
+              tokenModal.classList.remove("opacity-0");
+            }, 10);
+          }
+        }
+
+        function closeTokenModal() {
+          if (tokenModal) {
+            tokenModal.classList.add("opacity-0");
+            setTimeout(() => {
+              tokenModal.classList.add("hidden");
+            }, 300);
+          }
+        }
+
+        // Bind the click events to the buttons
+        if (viewAllTokensBtn)
+          viewAllTokensBtn.addEventListener("click", openTokenModal);
+        if (closeTokenBtn)
+          closeTokenBtn.addEventListener("click", closeTokenModal);
+
+        // 4. Token History Modal Range Fetcher
+        const applyTokenDateRangeBtn = document.getElementById(
+          "apply-token-date-range",
+        );
+        const tokenRangeStart = document.getElementById("token-range-start");
+        const tokenRangeEnd = document.getElementById("token-range-end");
+        const tokenDateRangeMessage = document.getElementById(
+          "token-date-range-message",
+        );
+        const timelineCont = document.getElementById("timeline-container");
+
+        if (applyTokenDateRangeBtn) {
+          applyTokenDateRangeBtn.addEventListener("click", async () => {
+            const start = tokenRangeStart.value;
+            const end = tokenRangeEnd.value;
+
+            if (!start || !end) {
+              tokenDateRangeMessage.textContent =
+                "Select both a start and end date.";
+              return;
+            }
+            if (start > end) {
+              tokenDateRangeMessage.textContent =
+                "The start date must be on or before the end date.";
+              return;
+            }
+
+            tokenDateRangeMessage.textContent = "Loading...";
+
+            const data = await fetchTokenTimeline(start, end);
+            if (!data) return; // Error handled in fetch func
+
+            tokenDateRangeMessage.textContent = "";
+            timelineCont.innerHTML = "";
+
+            if (data.token_history.length === 0) {
+              timelineCont.classList.remove("border-l-2", "pl-6");
+              timelineCont.innerHTML =
+                '<p class="py-md text-center font-body-sm text-on-surface-variant">No token activity found in this date range.</p>';
+            } else {
+              timelineCont.classList.add("border-l-2", "pl-6");
+              data.token_history.forEach((entry) => {
+                const item = document.createElement("div");
+                item.className = "relative";
+                item.innerHTML = `
+            <span class="absolute -left-[31px] top-1 bg-primary text-on-primary w-4 h-4 rounded-full flex items-center justify-center border-2 border-surface"></span>
+            <div class="bg-surface-container-low border border-outline-variant rounded-xl p-sm">
+              <div class="flex justify-between items-center">
+                <span class="font-body-sm text-body-sm font-semibold text-on-surface">${entry.date}</span>
+                <span class="font-label-caps text-label-caps text-primary bg-primary/10 px-sm py-[2px] rounded-full font-bold">${entry.total_tokens.toLocaleString()} total</span>
+              </div>
+              <div class="grid grid-cols-2 gap-sm mt-xs font-body-sm text-body-sm text-on-surface-variant">
+                <div>Input: <strong class="text-on-surface">${entry.input_tokens.toLocaleString()}</strong></div>
+                <div>Output: <strong class="text-on-surface">${entry.output_tokens.toLocaleString()}</strong></div>
+              </div>
+            </div>`;
+                timelineCont.appendChild(item);
+              });
+            }
+          });
+        }
+      });
+    </script>
+    <script src="/static/js/app.js"></script>
+  </body>
+</html>

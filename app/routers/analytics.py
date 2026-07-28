@@ -1,9 +1,11 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status, Request
 from datetime import datetime, timezone, date
 from collections import OrderedDict
 import re
 import logging
 from typing import Any
+from fastapi.responses import RedirectResponse
+from fastapi.templating import Jinja2Templates
 from uuid import UUID
 from app.database import supabase
 from app.dependencies import get_current_user
@@ -21,30 +23,42 @@ from app.schemas.analytics import (
 )
 
 logger = logging.getLogger(__name__)
+
+templates = Jinja2Templates(directory="templates")
 router = APIRouter(prefix="/analytics", tags=["Analytics"])
 
 
 @router.get("/", response_model=AnalyticsDashboardResponse)
-def get_analytics_dashboard(current_user: dict = Depends(get_current_user)):
+def get_analytics_dashboard(
+    request: Request, current_user: dict = Depends(get_current_user)
+):
     user_id = current_user["user_id"]
 
     # ── 1. Fetch Learning Pace ──────────────────────────────────────────────
     try:
         profile_res = (
             supabase.table("learner_profiles")
-            .select("learning_pace")
+            .select("learning_pace","tokens_remaining")
             .eq("user_id", user_id)
             .limit(1)
             .execute()
         )
     except Exception as e:
         logger.error(f"Error fetching learning pace for user {user_id}: {e}")
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Unable to retrieve learner profile.")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to retrieve learner profile.",
+        )
 
     if not profile_res.data:
         raise HTTPException(status_code=404, detail="Learner profile not found.")
 
-    learning_pace = profile_res.data[0].get("learning_pace") or "average"
+    profile_data = profile_res.data[0]
+    learning_pace = profile_data.get("learning_pace") or "average"
+    
+    # Extract and format the tokens with a comma separator
+    raw_tokens = profile_data.get("tokens_remaining") or 0
+    formatted_tokens = f"{raw_tokens:,}"
 
     # ── 2. Fetch Courses and Nested Topics ──────────────────────────────────
     try:
@@ -57,7 +71,10 @@ def get_analytics_dashboard(current_user: dict = Depends(get_current_user)):
         )
     except Exception as e:
         logger.error(f"Error fetching courses/topics for user {user_id}: {e}")
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Unable to retrieve course data.")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to retrieve course data.",
+        )
 
     formatted_courses = []
     for c in courses_res.data:
@@ -82,7 +99,7 @@ def get_analytics_dashboard(current_user: dict = Depends(get_current_user)):
     except Exception as e:
         logger.error(f"Error fetching token history for user {user_id}: {e}")
         # Graceful degradation: return empty token history rather than failing the whole dashboard
-        tokens_res = type('obj', (object,), {'data': []})
+        tokens_res = type("obj", (object,), {"data": []})
 
     aggregated_tokens = OrderedDict()
 
@@ -122,7 +139,7 @@ def get_analytics_dashboard(current_user: dict = Depends(get_current_user)):
     except Exception as e:
         logger.error(f"Error fetching recent feedback for user {user_id}: {e}")
         # Graceful degradation
-        feedback_res = type('obj', (object,), {'data': []})
+        feedback_res = type("obj", (object,), {"data": []})
 
     formatted_feedback = []
     today = datetime.now(timezone.utc).date()
@@ -155,11 +172,17 @@ def get_analytics_dashboard(current_user: dict = Depends(get_current_user)):
             }
         )
 
-    return AnalyticsDashboardResponse(
-        learning_pace=learning_pace,
-        courses=formatted_courses,
-        token_history=formatted_token_history,
-        recent_feedback=formatted_feedback,
+    return templates.TemplateResponse(
+        request=request,
+        name="analytics.html",
+        context={
+            "request": request,
+            "learning_pace": learning_pace,
+            "tokens_remaining": formatted_tokens,
+            "courses": formatted_courses,
+            "token_history": formatted_token_history,
+            "recent_feedback": formatted_feedback,
+        }
     )
 
 
@@ -180,7 +203,7 @@ def update_learning_pace(
         logger.error(f"Potential phantom update on learning pace for {user_id}: {e}")
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Network error while updating pace. Your change may have been saved, please refresh to verify."
+            detail="Network error while updating pace. Your change may have been saved, please refresh to verify.",
         )
 
     if not update_res.data:
@@ -193,11 +216,9 @@ def update_learning_pace(
         learning_pace=update_res.data[0]["learning_pace"],
     )
 
+
 @router.get("/topics/{topic_id}", response_model=TopicDetailModalResponse)
-def get_topic_details(
-    topic_id: UUID,
-    current_user: dict = Depends(get_current_user)
-):
+def get_topic_details(topic_id: UUID, current_user: dict = Depends(get_current_user)):
     user_id = current_user["user_id"]
 
     # ── 1. Fetch Student Topic Data & Title ─────────────────────────────────
@@ -211,14 +232,19 @@ def get_topic_details(
         )
     except Exception as e:
         logger.error(f"Error fetching student topic {topic_id}: {e}")
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Unable to retrieve topic details.")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to retrieve topic details.",
+        )
 
     if not st_res.data:
-        raise HTTPException(status_code=404, detail="Topic details not found for this user.")
+        raise HTTPException(
+            status_code=404, detail="Topic details not found for this user."
+        )
 
     student_topic = st_res.data[0]
     student_topic_id = student_topic["id"]
-    
+
     topics_data = student_topic.get("topics") or {}
     topic_title = topics_data.get("title") or "Unknown Topic"
     weak_areas = student_topic.get("weak_areas") or []
@@ -236,14 +262,17 @@ def get_topic_details(
         )
     except Exception as e:
         logger.error(f"Error fetching topic scores for {student_topic_id}: {e}")
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Unable to retrieve topic scores.")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to retrieve topic scores.",
+        )
 
     formatted_scores = []
-    
+
     for row in scores_res.data:
-        score_type = row.get("score_type") 
-        attempt_num = row.get("attempt_number") 
-        raw_score = row.get("score") 
+        score_type = row.get("score_type")
+        attempt_num = row.get("attempt_number")
+        raw_score = row.get("score")
 
         test_display = score_type.capitalize()
         if score_type == "comprehension":
@@ -260,21 +289,27 @@ def get_topic_details(
         title=topic_title,
         weak_areas=weak_areas,
         strong_areas=strong_areas,
-        scores=formatted_scores
+        scores=formatted_scores,
     )
+
 
 @router.get("/token-history/range", response_model=DateRangeTokenHistoryResponse)
 def get_token_history_by_date(
     start_date: date = Query(..., description="Start date in YYYY-MM-DD format"),
     end_date: date = Query(..., description="End date in YYYY-MM-DD format"),
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(get_current_user),
 ):
     if start_date > end_date:
-        raise HTTPException(status_code=400, detail="Start date cannot be after end date.")
-    
+        raise HTTPException(
+            status_code=400, detail="Start date cannot be after end date."
+        )
+
     delta = end_date - start_date
     if delta.days > 30:
-        raise HTTPException(status_code=400, detail="Date range too wide. Please select a maximum of 30 days.")
+        raise HTTPException(
+            status_code=400,
+            detail="Date range too wide. Please select a maximum of 30 days.",
+        )
 
     user_id = current_user["user_id"]
     start_date_str = f"{start_date}T00:00:00.000Z"
@@ -288,15 +323,18 @@ def get_token_history_by_date(
             .gte("created_at", start_date_str)
             .lte("created_at", end_date_inclusive)
             .order("created_at", desc=True)
-            .limit(3000) 
+            .limit(3000)
             .execute()
         )
     except Exception as e:
         logger.error(f"Error fetching specific token history range for {user_id}: {e}")
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Unable to retrieve token history range.")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to retrieve token history range.",
+        )
 
     aggregated_tokens = OrderedDict()
-    
+
     for row in tokens_res.data:
         raw_date = row["created_at"].split("T")[0]
         date_obj = datetime.strptime(raw_date, "%Y-%m-%d")
@@ -304,21 +342,19 @@ def get_token_history_by_date(
 
         if pretty_date not in aggregated_tokens:
             aggregated_tokens[pretty_date] = {
-                "input_tokens": 0, 
-                "output_tokens": 0, 
-                "total_tokens": 0
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "total_tokens": 0,
             }
-        
-        aggregated_tokens[pretty_date]["input_tokens"] += (row.get("input_tokens") or 0)
-        aggregated_tokens[pretty_date]["output_tokens"] += (row.get("output_tokens") or 0)
-        aggregated_tokens[pretty_date]["total_tokens"] += (row.get("total_tokens") or 0)
+
+        aggregated_tokens[pretty_date]["input_tokens"] += row.get("input_tokens") or 0
+        aggregated_tokens[pretty_date]["output_tokens"] += row.get("output_tokens") or 0
+        aggregated_tokens[pretty_date]["total_tokens"] += row.get("total_tokens") or 0
 
     formatted_token_history = [
         {"date": d, **counts} for d, counts in aggregated_tokens.items()
     ]
 
     return DateRangeTokenHistoryResponse(
-        token_history=formatted_token_history,
-        start_date=start_date,
-        end_date=end_date
+        token_history=formatted_token_history, start_date=start_date, end_date=end_date
     )
