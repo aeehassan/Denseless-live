@@ -152,6 +152,9 @@ def get_dashboard_data(
         "tokens_remaining_exact": f"{tokens_remaining:,}",
         "tokens_used_formatted": format_token_count(tokens_used),
         "total_tokens_formatted": format_token_count(total_tokens),
+        # ADDED THESE TWO LINES FOR THE JS MATH:
+        "raw_tokens_used": tokens_used,
+        "raw_total_tokens": total_tokens,
         "last_topic": last_topic,
         "upcoming_revisions": upcoming_revisions,
     }

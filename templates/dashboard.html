@@ -515,6 +515,8 @@
         <div class="grid grid-cols-1 md:grid-cols-12 gap-sm md:gap-md">
           <!-- Learning Pace Card (Spans 8 cols on desktop, 12 on mobile) -->
           <div
+            id="learning-pace-container"
+            data-pace="{{ learning_pace }}"
             class="md:col-span-8 col-span-12 level-1-container p-md flex flex-col justify-between"
           >
             <div>
@@ -529,34 +531,34 @@
                 </h3>
                 <span
                   class="bg-surface-container-highest text-on-surface px-xs py-base rounded text-label-caps font-label-caps"
-                  >{{ learning_pace }}</span
                 >
+                  {{ learning_pace }}
+                </span>
               </div>
+
               <p
+                id="pace-description"
                 class="font-body-md text-body-md text-on-surface-variant max-w-xl"
-              >
-                <!-- TO BE UPDATED WITH DIFF OPTIONS DEPENDING ON THE SET PACE  -->
-                Your current pace is set to Average. This maintains a balance
-                between deep dive analysis and broad topic coverage, generating
-                moderately detailed summaries and mid-length quizzes.
-              </p>
+              ></p>
             </div>
+
             <div class="mt-md pt-sm border-t border-surface-variant">
               <div
                 class="flex justify-between items-center text-body-sm font-body-sm text-on-surface-variant mb-xs"
               >
-                <span>Slower (More Detail)</span>
-                <span>Faster (Less Detail)</span>
+                <span>Slow (More Detail)</span>
+                <span>Fast (Less Detail)</span>
               </div>
-              <!-- Custom pseudo-slider visual -->
               <div
                 class="h-1 bg-surface-container-highest rounded-full w-full relative"
               >
                 <div
-                  class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 w-4 h-4 bg-primary rounded-full shadow-[0px_4px_20px_rgba(0,0,0,0.1)]"
+                  id="pace-slider-dot"
+                  class="absolute top-1/2 transform -translate-x-1/2 -translate-y-1/2 w-4 h-4 bg-primary rounded-full shadow-[0px_4px_20px_rgba(0,0,0,0.1)] transition-all duration-300"
                 ></div>
                 <div
-                  class="absolute top-1/2 left-0 w-1/2 h-1 bg-primary rounded-l-full transform -translate-y-1/2 opacity-30"
+                  id="pace-slider-track"
+                  class="absolute top-1/2 left-0 h-1 bg-primary rounded-l-full transform -translate-y-1/2 opacity-30 transition-all duration-300"
                 ></div>
               </div>
             </div>
@@ -616,35 +618,44 @@
           </div>
 
           <!-- Quick Start Study Banner (Spans 12 cols, wide banner style) -->
+          {% if last_topic %}
           <div
             class="col-span-12 bg-primary-container border border-outline-variant rounded-xl p-md flex flex-col sm:flex-row items-center justify-between gap-md relative overflow-hidden group"
           >
-            <!-- Subtle background decoration -->
             <div
               class="absolute -right-10 -top-10 w-40 h-40 bg-on-primary-container opacity-5 rounded-full blur-2xl group-hover:bg-primary transition-all duration-500"
             ></div>
             <div class="relative z-10">
               <span
                 class="text-on-primary-container font-label-caps text-label-caps mb-xs block opacity-80"
-                >Jump Back In</span
               >
+                Jump Back In
+              </span>
               <h3 class="font-h2 text-h2 text-on-primary-container mb-xs">
-                Software Engineering Fundamentals
+                {{ last_topic.course_name }}
               </h3>
               <p
                 class="font-body-sm text-body-sm text-on-primary-container opacity-90"
               >
-                Last accessed 2 hours ago. You left off at Chapter 4: Design
-                Patterns.
+                Last accessed
+                <span
+                  id="last-accessed-time"
+                  data-time="{{ last_topic.updated_at }}"
+                  >recently</span
+                >. You left off at:
+                <strong>{{ last_topic.topic_title }}</strong>.
               </p>
             </div>
-            <button
+
+            <a
+              href="/dashboard/resume"
               class="relative z-10 whitespace-nowrap bg-on-primary-container text-primary-container font-label-caps text-label-caps py-sm px-lg rounded-lg hover:opacity-90 transition-opacity flex items-center gap-xs shadow-[0px_4px_20px_rgba(0,0,0,0.1)]"
             >
               <span class="material-symbols-outlined">play_arrow</span>
               Resume Study
-            </button>
+            </a>
           </div>
+          {% endif %}
 
           <!-- Revision Timeline (Spans 12 cols) -->
           <div class="col-span-12">
@@ -953,70 +964,138 @@
     </script>
     -->
     <script>
-      document.addEventListener("DOMContentLoaded", () => {
-        // --- 1. Token Progress Bar Calculation ---
-        const tokenProgressBar = document.getElementById("token-progress-bar");
-        if (tokenProgressBar) {
-          // Strip commas and calculate percentage safely
-          const used = Number("{{ tokens_used_formatted }}".replace(/,/g, ""));
-          const total = Number(
-            "{{ total_tokens_formatted }}".replace(/,/g, ""),
+        document.addEventListener("DOMContentLoaded", () => {
+          // --- 1. Token Progress Bar Calculation ---
+          const tokenProgressBar = document.getElementById("token-progress-bar");
+          if (tokenProgressBar) {
+            // Use the raw integer values passed from FastAPI
+            const used = {{ raw_tokens_used }};
+            const total = {{ raw_total_tokens }};
+
+            // Calculate percentage safely
+            const pct = total > 0 ? (used / total) * 100 : 0;
+            tokenProgressBar.style.width = `${pct.toFixed(1)}%`;
+          }
+
+          // --- 2. Desktop Sidebar Toggle ---
+          const sidebarToggle = document.getElementById("sidebar-toggle");
+          const desktopSidebar = document.getElementById("desktop-sidebar");
+
+          if (sidebarToggle && desktopSidebar) {
+            sidebarToggle.addEventListener("click", () => {
+              desktopSidebar.classList.toggle("sidebar-collapsed");
+              const icon = sidebarToggle.querySelector(
+                ".material-symbols-outlined",
+              );
+              if (icon) {
+                icon.textContent = desktopSidebar.classList.contains(
+                  "sidebar-collapsed",
+                )
+                  ? "chevron_right"
+                  : "chevron_left";
+              }
+            });
+          }
+
+          // --- 3. Mobile Drawer Toggle ---
+          const mobileMenuTrigger = document.getElementById(
+            "mobile-menu-trigger",
           );
-          const pct = total > 0 ? (used / total) * 100 : 0;
-          tokenProgressBar.style.width = `${pct.toFixed(1)}%`;
+          const mobileDrawer = document.getElementById("mobile-drawer");
+          const mobileDrawerClose = document.getElementById(
+            "mobile-drawer-close",
+          );
+          const mobileDrawerOverlay = document.getElementById(
+            "mobile-drawer-overlay",
+          );
+
+          function openMobileDrawer() {
+            if (mobileDrawer) mobileDrawer.classList.add("open");
+            if (mobileDrawerOverlay) mobileDrawerOverlay.classList.add("open");
+            document.body.style.overflow = "hidden";
+          }
+
+          function closeMobileDrawer() {
+            if (mobileDrawer) mobileDrawer.classList.remove("open");
+            if (mobileDrawerOverlay) mobileDrawerOverlay.classList.remove("open");
+            document.body.style.overflow = "";
+          }
+
+          if (mobileMenuTrigger)
+            mobileMenuTrigger.addEventListener("click", openMobileDrawer);
+          if (mobileDrawerClose)
+            mobileDrawerClose.addEventListener("click", closeMobileDrawer);
+          if (mobileDrawerOverlay)
+            mobileDrawerOverlay.addEventListener("click", closeMobileDrawer);
+
+          // --- 4. Dynamic Learning Pace UI ---
+          const paceContainer = document.getElementById(
+            "learning-pace-container",
+          );
+          const paceDescription = document.getElementById("pace-description");
+          const sliderDot = document.getElementById("pace-slider-dot");
+          const sliderTrack = document.getElementById("pace-slider-track");
+
+          if (paceContainer && paceDescription && sliderDot && sliderTrack) {
+            // Read the pace passed from Jinja2, default to average, convert to lowercase
+            const currentPace = (
+              paceContainer.getAttribute("data-pace") || "Average"
+            ).toLowerCase();
+
+            // Configuration map for the three states
+            const paceConfig = {
+              slow: {
+                text: "Your current pace is set to Slow. This mode uses plain language and relatable analogies to introduce concepts one step at a time, ensuring every technical term is clearly explained.",
+                dotPosition: "left-0", // 0% on the slider
+                trackWidth: "w-0", // 0% fill
+              },
+              average: {
+                text: "Your current pace is set to Average. This maintains a comfortable, natural flow, offering clear explanations and defining technical terms without getting bogged down in unnecessary detours.",
+                dotPosition: "left-1/2", // 50% on the slider
+                trackWidth: "w-1/2", // 50% fill
+              },
+              fast: {
+                text: "Your current pace is set to Fast. This mode gets straight to the point with concise explanations, clean structures, and brief definitions, perfect for picking up concepts quickly.",
+                dotPosition: "left-full", // 100% on the slider
+                trackWidth: "w-full", // 100% fill
+              },
+            };
+
+            // Select the correct config based on the user's database setting
+            const config = paceConfig[currentPace] || paceConfig["average"];
+
+            // Apply the text
+            paceDescription.textContent = config.text;
+
+            // Apply the Tailwind positioning classes for the slider
+            sliderDot.classList.add(config.dotPosition);
+            sliderTrack.classList.add(config.trackWidth);
+          }
+
+          // --- 5. Format "Last Accessed" Time ---
+      const timeSpan = document.getElementById("last-accessed-time");
+      if (timeSpan && timeSpan.dataset.time) {
+        const pastDate = new Date(timeSpan.dataset.time);
+        const now = new Date();
+        const secondsPast = (now.getTime() - pastDate.getTime()) / 1000;
+
+        let timeString = "recently";
+        if (secondsPast < 60) {
+          timeString = "just now";
+        } else if (secondsPast < 3600) {
+          const mins = Math.floor(secondsPast / 60);
+          timeString = `${mins} min${mins > 1 ? 's' : ''} ago`;
+        } else if (secondsPast < 86400) {
+          const hours = Math.floor(secondsPast / 3600);
+          timeString = `${hours} hour${hours > 1 ? 's' : ''} ago`;
+        } else {
+          const days = Math.floor(secondsPast / 86400);
+          timeString = `${days} day${days > 1 ? 's' : ''} ago`;
         }
 
-        // --- 2. Desktop Sidebar Toggle ---
-        const sidebarToggle = document.getElementById("sidebar-toggle");
-        const desktopSidebar = document.getElementById("desktop-sidebar");
-
-        if (sidebarToggle && desktopSidebar) {
-          sidebarToggle.addEventListener("click", () => {
-            desktopSidebar.classList.toggle("sidebar-collapsed");
-            const icon = sidebarToggle.querySelector(
-              ".material-symbols-outlined",
-            );
-            if (icon) {
-              icon.textContent = desktopSidebar.classList.contains(
-                "sidebar-collapsed",
-              )
-                ? "chevron_right"
-                : "chevron_left";
-            }
-          });
-        }
-
-        // --- 3. Mobile Drawer Toggle ---
-        const mobileMenuTrigger = document.getElementById(
-          "mobile-menu-trigger",
-        );
-        const mobileDrawer = document.getElementById("mobile-drawer");
-        const mobileDrawerClose = document.getElementById(
-          "mobile-drawer-close",
-        );
-        const mobileDrawerOverlay = document.getElementById(
-          "mobile-drawer-overlay",
-        );
-
-        function openMobileDrawer() {
-          if (mobileDrawer) mobileDrawer.classList.add("open");
-          if (mobileDrawerOverlay) mobileDrawerOverlay.classList.add("open");
-          document.body.style.overflow = "hidden";
-        }
-
-        function closeMobileDrawer() {
-          if (mobileDrawer) mobileDrawer.classList.remove("open");
-          if (mobileDrawerOverlay) mobileDrawerOverlay.classList.remove("open");
-          document.body.style.overflow = "";
-        }
-
-        if (mobileMenuTrigger)
-          mobileMenuTrigger.addEventListener("click", openMobileDrawer);
-        if (mobileDrawerClose)
-          mobileDrawerClose.addEventListener("click", closeMobileDrawer);
-        if (mobileDrawerOverlay)
-          mobileDrawerOverlay.addEventListener("click", closeMobileDrawer);
-      });
+        timeSpan.textContent = timeString;
+      }
+        });
     </script>
   </body>
 </html>
