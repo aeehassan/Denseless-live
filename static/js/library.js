@@ -236,17 +236,19 @@ document.addEventListener("DOMContentLoaded", () => {
         "flex items-center justify-between p-md bg-surface-container-lowest border border-outline-variant rounded-xl hover:shadow-sm transition-shadow group cursor-pointer";
 
       let statusBadge = "";
-      if (topic.status === "active") {
+
+      // NOTE: We assume your backend _enrich_topics function adds a 'has_condensed_notes' boolean
+      if (topic.has_condensed_notes) {
         statusBadge = `
                 <div class="flex items-center gap-xs text-tertiary">
-                    <span class="material-symbols-outlined text-[18px]">check_circle</span>
-                    <span class="font-label-caps text-label-caps">Notes Ready</span>
+                  <span class="material-symbols-outlined text-[18px]">check_circle</span>
+                  <span class="font-label-caps text-label-caps">AI Notes Ready</span>
                 </div>`;
       } else {
         statusBadge = `
                 <div class="flex items-center gap-xs text-on-surface-variant">
-                    <span class="material-symbols-outlined text-[18px]">hourglass_empty</span>
-                    <span class="font-label-caps text-label-caps">Processing...</span>
+                  <span class="material-symbols-outlined text-[18px]">radio_button_unchecked</span>
+                  <button class="generate-btn text-primary font-label-caps text-label-caps hover:underline" data-topic-id="${topic.id}">Generate Notes</button>
                 </div>`;
       }
 
@@ -262,13 +264,66 @@ document.addEventListener("DOMContentLoaded", () => {
               </div>
             `;
 
-      if (topic.status === "active") {
+      if (topic.has_condensed_notes) {
+        // If ready, clicking the card goes to the study workspace
         card.addEventListener("click", () => {
-          window.location.href = `/courses/${activeCourseId}/topics/${topic.id}/study`;
+          window.location.href = `/library/courses/${activeCourseId}/topics/${topic.id}/study`;
         });
+      } else {
+        // If NOT ready, bind the click event strictly to the Generate button
+        const genBtn = card.querySelector(".generate-btn");
+        if (genBtn) {
+          genBtn.addEventListener("click", (e) => {
+            e.stopPropagation(); // <-- Prevents the card itself from registering the click
+            generateCondensedNotes(activeCourseId, topic.id, genBtn);
+          });
+        }
       }
       topicList.appendChild(card);
     });
+  }
+
+  // =========================================================================
+  // AI NOTES GENERATION
+  // =========================================================================
+  async function generateCondensedNotes(courseId, topicId, buttonElement) {
+    // 1. Immediately disable the button and update the UI to indicate work is happening
+    buttonElement.disabled = true;
+    buttonElement.innerText = "Generating...";
+    buttonElement.classList.remove("hover:underline");
+    buttonElement.classList.add("opacity-50", "cursor-not-allowed");
+
+    try {
+      // Because of HttpOnly cookies, no Authorization header is needed!
+      const response = await fetch(
+        `/library/courses/${courseId}/topics/${topicId}/generate-notes`,
+        {
+          method: "POST",
+        },
+      );
+
+      if (response.ok) {
+        // Task is done. Trigger a UI refresh of the topics list to show the new "AI Notes Ready" badge
+        document.querySelector(`[data-course-id="${courseId}"]`).click();
+      } else {
+        const data = await response.json();
+        console.error("Failed:", data.detail);
+        alert("Generation failed: " + data.detail);
+
+        // Re-enable the button if it explicitly failed
+        buttonElement.disabled = false;
+        buttonElement.innerText = "Generate Notes";
+        buttonElement.classList.add("hover:underline");
+        buttonElement.classList.remove("opacity-50", "cursor-not-allowed");
+      }
+    } catch (error) {
+      console.error("Network error:", error);
+      // Re-enable the button on network drop so the user can safely trigger our idempotent retry
+      buttonElement.disabled = false;
+      buttonElement.innerText = "Generate Notes";
+      buttonElement.classList.add("hover:underline");
+      buttonElement.classList.remove("opacity-50", "cursor-not-allowed");
+    }
   }
 
   // =========================================================================
