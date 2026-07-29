@@ -174,7 +174,20 @@ document.addEventListener("DOMContentLoaded", () => {
       const courseNameInput = document
         .getElementById("new-course-name")
         .value.trim();
-      if (!courseNameInput) return;
+      const subjectCodeInput = document
+        .getElementById("new-course-subject")
+        .value.trim();
+
+      // Validation: Course Name is strictly required
+      if (!courseNameInput) {
+        alert("Course Name is required.");
+        return;
+      }
+
+      // Apply Conditional Formatting
+      const finalCourseName = subjectCodeInput
+        ? `${subjectCodeInput}: ${courseNameInput}`
+        : courseNameInput;
 
       const courseId = crypto.randomUUID(); // Idempotency Key
       submitCreateCourseBtn.disabled = true;
@@ -183,11 +196,11 @@ document.addEventListener("DOMContentLoaded", () => {
         const response = await fetch("/library/courses", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id: courseId, name: courseNameInput }),
+          // Send the newly formatted string to the backend as 'name'
+          body: JSON.stringify({ id: courseId, name: finalCourseName }),
         });
 
         if (response.ok) {
-          // Full page reload lets Jinja re-render the left panel with the new course!
           window.location.reload();
         } else {
           console.error("Failed to create course");
