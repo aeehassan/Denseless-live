@@ -1,8 +1,8 @@
 document.addEventListener("DOMContentLoaded", () => {
   // State to track what is currently selected
-    let activeCourseId = null;
-    let currentTopics = []; // NEW: Store the fetched topics
-    let activeTab = 'all';  // NEW: Track the selected tab
+  let activeCourseId = null;
+  let currentTopics = []; // NEW: Store the fetched topics
+  let activeTab = "all"; // NEW: Track the selected tab
 
   // =========================================================================
   // COURSE SEARCH FILTER
@@ -105,35 +105,62 @@ document.addEventListener("DOMContentLoaded", () => {
     closeTopicCancelBtn.addEventListener("click", hideTopicModal);
 
   // =========================================================================
-    // TOPIC FILTER TABS
-    // =========================================================================
-    const tabAll = document.getElementById('tab-all');
-    const tabStrong = document.getElementById('tab-strong');
-    const tabWeak = document.getElementById('tab-weak');
+  // PDF UPLOAD UI FEEDBACK
+  // =========================================================================
+  const pdfUploadInput = document.getElementById("pdf-upload-input");
+  const uploadStatusText = document.getElementById("upload-status-text");
 
-    function updateTabUI(selectedTab) {
-        activeTab = selectedTab;
-        
-        // 1. Reset all tabs to the inactive muted style
-        [tabAll, tabStrong, tabWeak].forEach(tab => {
-            if (tab) {
-                tab.className = "px-md py-sm font-label-caps text-label-caps text-on-surface-variant hover:text-on-surface transition-colors font-medium";
-            }
-        });
+  if (pdfUploadInput && uploadStatusText) {
+    pdfUploadInput.addEventListener("change", (event) => {
+      const selectedFile = event.target.files[0];
 
-        // 2. Apply the active bold/primary style to the clicked tab
-        const activeBtn = document.getElementById(`tab-${selectedTab}`);
-        if (activeBtn) {
-            activeBtn.className = "px-md py-sm font-label-caps text-label-caps text-primary border-b-2 border-primary transition-colors font-bold";
-        }
+      if (selectedFile) {
+        // Override the default text with the file name
+        uploadStatusText.textContent = selectedFile.name;
+        // Add primary color to make it visually clear that a file is attached
+        uploadStatusText.classList.add("text-primary", "font-semibold");
+      } else {
+        // If the user opens the file dialog but clicks "Cancel", reset the UI
+        uploadStatusText.innerHTML =
+          'Drag & drop your PDF here or <span class="text-primary font-semibold">browse</span>';
+        uploadStatusText.classList.remove("text-primary", "font-semibold");
+      }
+    });
+  }
 
-        // 3. Re-render the list based on the new tab state
-        renderTopics();
+  // =========================================================================
+  // TOPIC FILTER TABS
+  // =========================================================================
+  const tabAll = document.getElementById("tab-all");
+  const tabStrong = document.getElementById("tab-strong");
+  const tabWeak = document.getElementById("tab-weak");
+
+  function updateTabUI(selectedTab) {
+    activeTab = selectedTab;
+
+    // 1. Reset all tabs to the inactive muted style
+    [tabAll, tabStrong, tabWeak].forEach((tab) => {
+      if (tab) {
+        tab.className =
+          "px-md py-sm font-label-caps text-label-caps text-on-surface-variant hover:text-on-surface transition-colors font-medium";
+      }
+    });
+
+    // 2. Apply the active bold/primary style to the clicked tab
+    const activeBtn = document.getElementById(`tab-${selectedTab}`);
+    if (activeBtn) {
+      activeBtn.className =
+        "px-md py-sm font-label-caps text-label-caps text-primary border-b-2 border-primary transition-colors font-bold";
     }
 
-    if (tabAll) tabAll.addEventListener('click', () => updateTabUI('all'));
-    if (tabStrong) tabStrong.addEventListener('click', () => updateTabUI('strong'));
-    if (tabWeak) tabWeak.addEventListener('click', () => updateTabUI('weak'));
+    // 3. Re-render the list based on the new tab state
+    renderTopics();
+  }
+
+  if (tabAll) tabAll.addEventListener("click", () => updateTabUI("all"));
+  if (tabStrong)
+    tabStrong.addEventListener("click", () => updateTabUI("strong"));
+  if (tabWeak) tabWeak.addEventListener("click", () => updateTabUI("weak"));
 
   // =========================================================================
   // HYBRID SSR: FETCHING TOPICS WHEN A COURSE IS CLICKED
@@ -186,42 +213,44 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   function renderTopics() {
-        const topicList = document.getElementById('topic-performance-list');
-        topicList.innerHTML = '';
+    const topicList = document.getElementById("topic-performance-list");
+    topicList.innerHTML = "";
 
-        // Temporary Mock Logic: Since the DB doesn't support Strong/Weak yet,
-        // we force an empty array if the user selects anything other than 'all'.
-        const filteredTopics = activeTab === 'all' ? currentTopics : [];
+    // Temporary Mock Logic: Since the DB doesn't support Strong/Weak yet,
+    // we force an empty array if the user selects anything other than 'all'.
+    const filteredTopics = activeTab === "all" ? currentTopics : [];
 
-        if (!filteredTopics || filteredTopics.length === 0) {
-            let emptyMessage = activeTab === 'all' 
-                ? "No topics found for this course." 
-                : `No ${activeTab} topics identified yet. Keep studying!`;
-            
-            topicList.innerHTML = `<div class="text-center py-lg font-body-sm text-on-surface-variant">${emptyMessage}</div>`;
-            return;
-        }
+    if (!filteredTopics || filteredTopics.length === 0) {
+      let emptyMessage =
+        activeTab === "all"
+          ? "No topics found for this course."
+          : `No ${activeTab} topics identified yet. Keep studying!`;
 
-        filteredTopics.forEach(topic => {
-            const card = document.createElement('div');
-            card.className = "flex items-center justify-between p-md bg-surface-container-lowest border border-outline-variant rounded-xl hover:shadow-sm transition-shadow group cursor-pointer";
-            
-            let statusBadge = '';
-            if (topic.status === 'active') {
-                statusBadge = `
+      topicList.innerHTML = `<div class="text-center py-lg font-body-sm text-on-surface-variant">${emptyMessage}</div>`;
+      return;
+    }
+
+    filteredTopics.forEach((topic) => {
+      const card = document.createElement("div");
+      card.className =
+        "flex items-center justify-between p-md bg-surface-container-lowest border border-outline-variant rounded-xl hover:shadow-sm transition-shadow group cursor-pointer";
+
+      let statusBadge = "";
+      if (topic.status === "active") {
+        statusBadge = `
                 <div class="flex items-center gap-xs text-tertiary">
                     <span class="material-symbols-outlined text-[18px]">check_circle</span>
                     <span class="font-label-caps text-label-caps">Notes Ready</span>
                 </div>`;
-            } else {
-                statusBadge = `
+      } else {
+        statusBadge = `
                 <div class="flex items-center gap-xs text-on-surface-variant">
                     <span class="material-symbols-outlined text-[18px]">hourglass_empty</span>
                     <span class="font-label-caps text-label-caps">Processing...</span>
                 </div>`;
-            }
+      }
 
-            card.innerHTML = `
+      card.innerHTML = `
               <div class="flex items-center gap-md">
                 <div>
                   <h3 class="font-body-lg text-body-lg font-semibold text-on-background">${topic.title}</h3>
@@ -233,14 +262,14 @@ document.addEventListener("DOMContentLoaded", () => {
               </div>
             `;
 
-            if (topic.status === 'active') {
-                card.addEventListener('click', () => {
-                    window.location.href = `/courses/${activeCourseId}/topics/${topic.id}/study`;
-                });
-            }
-            topicList.appendChild(card);
+      if (topic.status === "active") {
+        card.addEventListener("click", () => {
+          window.location.href = `/courses/${activeCourseId}/topics/${topic.id}/study`;
         });
-    }
+      }
+      topicList.appendChild(card);
+    });
+  }
 
   // =========================================================================
   // CREATING A COURSE
@@ -345,6 +374,20 @@ document.addEventListener("DOMContentLoaded", () => {
           // Reset inputs
           document.getElementById("new-topic-name").value = "";
           fileInput.value = "";
+          submitCreateTopicBtn.innerText = "Create Topic";
+          submitCreateTopicBtn.disabled = false;
+
+          // Reset inputs
+          document.getElementById("new-topic-name").value = "";
+          fileInput.value = "";
+
+          const statusText = document.getElementById("upload-status-text");
+          if (statusText) {
+            statusText.innerHTML =
+              'Drag & drop your PDF here or <span class="text-primary font-semibold">browse</span>';
+            statusText.classList.remove("text-primary", "font-semibold");
+          }
+
           submitCreateTopicBtn.innerText = "Create Topic";
           submitCreateTopicBtn.disabled = false;
         } else {
