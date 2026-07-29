@@ -34,7 +34,18 @@ from datetime import datetime, timezone
 from typing import List
 
 import pypdf
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    UploadFile,
+    File,
+    Form,
+    status,
+    Request,
+)
+from fastapi.responses import RedirectResponse
+from fastapi.templating import Jinja2Templates
 
 from app.database import supabase
 from app.dependencies import get_current_user, get_llm
@@ -59,6 +70,7 @@ from app.agent.rag.chains.notes_chain import run_notes_chain
 
 logger = logging.getLogger(__name__)
 
+templates = Jinja2Templates(directory="templates")
 router = APIRouter(prefix="/library", tags=["Library"])
 
 # ─── Constants ────────────────────────────────────────────────────────────────
@@ -199,7 +211,7 @@ def _validate_pdf(file: UploadFile, contents: bytes) -> None:
 
 
 @router.get("/courses", response_model=CoursesListResponse)
-def list_courses(current_user: dict = Depends(get_current_user)):
+def list_courses(request: Request, current_user: dict = Depends(get_current_user)):
     user_id = current_user["user_id"]
     try:
         resp = (
@@ -210,6 +222,18 @@ def list_courses(current_user: dict = Depends(get_current_user)):
             .execute()
         )
         courses = resp.data or []
+
+        profile_resp = (
+            supabase.table("learner_profiles")
+            .select("tokens_remaining")
+            .eq("user_id", user_id)
+            .execute()
+        )
+
+        # Safely extract the token count, defaulting to 0 if missing
+        tokens = 0
+        if profile_resp.data:
+            tokens = profile_resp.data[0].get("tokens_remaining", 0)
     except Exception as e:
         logger.error(f"Failed to list courses for {user_id}: {e}")
         raise HTTPException(
@@ -217,8 +241,11 @@ def list_courses(current_user: dict = Depends(get_current_user)):
             detail="Unable to retrieve courses at this time.",
         )
 
-    return CoursesListResponse(
-        courses=[CourseResponse(**c) for c in courses], total=len(courses)
+    # 3. Return the Jinja2 Template Response (New Logic)
+    return templates.TemplateResponse(
+        request,
+        "library.html",
+        {"request": request, "courses": courses, "tokens_remaining": tokens},
     )
 
 
@@ -815,17 +842,17 @@ async def regenerate_topic_notes(
             supabase.table("topics")
             .select("title")
             .eq("id", str(topic_id))
-            .eq("user_id", user_id)         # <-- ADD STRICT OWNERSHIP
-            .eq("status", "active")         # <-- ADD PENDING STATE GUARD
+            .eq("user_id", user_id)  # <-- ADD STRICT OWNERSHIP
+            .eq("status", "active")  # <-- ADD PENDING STATE GUARD
             .execute()
         )
-        
+
         if not topic_resp.data:
             raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND, 
-                detail="Topic not found or is still processing."
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Topic not found or is still processing.",
             )
-            
+
         topic_title = topic_resp.data[0]["title"]
         embedder = get_embedding_model()
         store = get_vector_store(user_id, embedder)

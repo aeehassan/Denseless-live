@@ -1,142 +1,203 @@
-/**
- * <!-- At the bottom of your Jinja2 template, just before </body> -->
-    <script src="{{ url_for('static', path='/js/library.js') }}"></script>
+document.addEventListener("DOMContentLoaded", () => {
+  // State to track what is currently selected
+  let activeCourseId = null;
 
+  // =========================================================================
+  // HYBRID SSR: FETCHING TOPICS WHEN A COURSE IS CLICKED
+  // =========================================================================
+  const courseButtons = document.querySelectorAll(".course-btn");
+  const topicList = document.getElementById("topic-performance-list");
+  const activeCourseBreadcrumb = document.getElementById(
+    "active-course-breadcrumb",
+  );
 
-    document.getElementById('create-course-form').addEventListener('submit', async (e) => {
-    e.preventDefault(); // Stop the default HTML form submission
-    
-    const courseNameInput = document.getElementById('course-name-input');
-    
-    // Call the function we just wrote
-    await createCourse(courseNameInput.value);
-});
- */
+  courseButtons.forEach((btn) => {
+    btn.addEventListener("click", async (e) => {
+      // 1. UI Updates: Highlight selected course
+      courseButtons.forEach((b) => {
+        b.classList.remove("bg-primary-fixed", "border-primary-fixed-dim");
+        b.querySelector(".chevron-icon").classList.add("hidden");
+      });
+      btn.classList.add("bg-primary-fixed", "border-primary-fixed-dim");
+      btn.querySelector(".chevron-icon").classList.remove("hidden");
 
-async function createCourse(courseName) {
-  // 1. Generate the unique ID on the client
-  const courseId = crypto.randomUUID();
+      // 2. Extract Data
+      activeCourseId = btn.getAttribute("data-course-id");
+      const courseName = btn.getAttribute("data-course-name");
+      if (activeCourseBreadcrumb)
+        activeCourseBreadcrumb.textContent = courseName;
 
-  try {
-    const response = await fetch("http://your-api-url/library/courses", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${localStorage.getItem("access_token")}`,
-      },
-      body: JSON.stringify({
-        id: courseId, // Send the generated ID
-        name: courseName, // Send the course name
-      }),
+      // 3. Fetch Topics from Backend
+      topicList.innerHTML =
+        '<div class="p-md text-center">Loading topics...</div>';
+
+      try {
+        // Cookies are sent automatically; no Authorization header needed!
+        const response = await fetch(`/library/courses/${activeCourseId}/topics`);
+        if (response.ok) {
+          const data = await response.json();
+          renderTopics(data.topics); // Function defined below
+        } else {
+          topicList.innerHTML =
+            '<div class="p-md text-center text-error">Failed to load topics.</div>';
+        }
+      } catch (err) {
+        console.error("Network error:", err);
+        topicList.innerHTML =
+          '<div class="p-md text-center text-error">Network error.</div>';
+      }
     });
+  });
 
-    if (response.ok) {
-      const data = await response.json();
-      console.log("Course created successfully:", data);
-      // Update your UI here
-    } else {
-      console.error("Failed to create course");
+  function renderTopics(topics) {
+    topicList.innerHTML = "";
+    if (!topics || topics.length === 0) {
+      topicList.innerHTML = `<div class="text-center py-lg font-body-sm text-on-surface-variant">No topics found for this course.</div>`;
+      return;
     }
-  } catch (error) {
-    // If this network error triggers, your frontend can safely retry
-    // using the exact same `courseId` generated at the top!
-    console.error("Network error, safe to retry:", error);
+
+    topics.forEach((topic) => {
+      const card = document.createElement("div");
+      card.className =
+        "flex items-center justify-between p-md bg-surface-container-lowest border border-outline-variant rounded-xl hover:shadow-sm transition-shadow group cursor-pointer";
+
+      // Pending State UI Logic
+      let statusBadge = "";
+      if (topic.status === "active") {
+        statusBadge = `
+                <div class="flex items-center gap-xs text-tertiary">
+                    <span class="material-symbols-outlined text-[18px]">check_circle</span>
+                    <span class="font-label-caps text-label-caps">Notes Ready</span>
+                </div>`;
+      } else {
+        statusBadge = `
+                <div class="flex items-center gap-xs text-on-surface-variant">
+                    <span class="material-symbols-outlined text-[18px]">hourglass_empty</span>
+                    <span class="font-label-caps text-label-caps">Processing...</span>
+                </div>`;
+      }
+
+      card.innerHTML = `
+              <div class="flex items-center gap-md">
+                <div>
+                  <h3 class="font-body-lg text-body-lg font-semibold text-on-background">${topic.title}</h3>
+                </div>
+              </div>
+              <div class="flex items-center gap-sm shrink-0">
+                ${statusBadge}
+                <span class="material-symbols-outlined text-on-surface-variant">chevron_right</span>
+              </div>
+            `;
+
+      if (topic.status === "active") {
+        card.addEventListener("click", () => {
+          window.location.href = `/library/courses/${activeCourseId}/topics/${topic.id}/study`;
+        });
+      }
+      topicList.appendChild(card);
+    });
   }
-}
 
-/**
- * in your Jinja2 template for uploading the PDF, you will capture the file input like this
- * 
- * document.getElementById('create-topic-form').addEventListener('submit', async (e) => {
-    e.preventDefault(); 
-    
-    // Grab the values from your HTML elements
-    const courseId = document.getElementById('current-course-id').value;
-    const titleInput = document.getElementById('topic-title-input').value;
-    
-    // Grab the actual file object from the file input
-    const fileInput = document.getElementById('pdf-upload-input');
-    const pdfFile = fileInput.files[0]; 
+  // =========================================================================
+  // CREATING A COURSE
+  // =========================================================================
+  const submitCreateCourseBtn = document.getElementById(
+    "submit-create-course-btn",
+  );
+  if (submitCreateCourseBtn) {
+    submitCreateCourseBtn.addEventListener("click", async () => {
+      const courseNameInput = document
+        .getElementById("new-course-name")
+        .value.trim();
+      if (!courseNameInput) return;
 
-    if (!pdfFile) {
-        alert("Please select a PDF file.");
+      const courseId = crypto.randomUUID(); // Idempotency Key
+      submitCreateCourseBtn.disabled = true;
+
+      try {
+        const response = await fetch("/library/courses", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: courseId, name: courseNameInput }),
+        });
+
+        if (response.ok) {
+          // Full page reload lets Jinja re-render the left panel with the new course!
+          window.location.reload();
+        } else {
+          console.error("Failed to create course");
+          submitCreateCourseBtn.disabled = false;
+        }
+      } catch (error) {
+        console.error("Network error, safe to retry:", error);
+        submitCreateCourseBtn.disabled = false;
+      }
+    });
+  }
+
+  // =========================================================================
+  // CREATING A TOPIC (PDF UPLOAD)
+  // =========================================================================
+  const submitCreateTopicBtn = document.getElementById(
+    "submit-create-topic-btn",
+  );
+  if (submitCreateTopicBtn) {
+    submitCreateTopicBtn.addEventListener("click", async () => {
+      if (!activeCourseId) {
+        alert("Please select a course from the left panel first.");
         return;
-    }
+      }
 
-    // Execute the atomic creation
-    await createTopic(courseId, titleInput, pdfFile);
+      const titleInput = document.getElementById("new-topic-name").value.trim();
+      const fileInput = document.getElementById("pdf-upload-input");
+      const pdfFile = fileInput.files[0];
+
+      if (!titleInput || !pdfFile) {
+        alert("Please provide a topic title and select a PDF.");
+        return;
+      }
+
+      const topicId = crypto.randomUUID(); // Idempotency Key
+      submitCreateTopicBtn.innerText = "Uploading... (Do not close window)";
+      submitCreateTopicBtn.disabled = true;
+
+      const formData = new FormData();
+      formData.append("topic_id", topicId);
+      formData.append("title", titleInput);
+      formData.append("file", pdfFile);
+
+      try {
+        const response = await fetch(`/library/courses/${activeCourseId}/topics`, {
+          method: "POST",
+          body: formData, // Browser sets Content-Type automatically
+        });
+
+        if (response.ok) {
+          // Refresh the specific course's topics to show the new one
+          document
+            .querySelector(`[data-course-id="${activeCourseId}"]`)
+            .click();
+          document.getElementById("create-topic-modal").classList.add("hidden");
+          document
+            .getElementById("create-topic-modal")
+            .classList.remove("flex");
+
+          // Reset inputs
+          document.getElementById("new-topic-name").value = "";
+          fileInput.value = "";
+          submitCreateTopicBtn.innerText = "Create Topic";
+          submitCreateTopicBtn.disabled = false;
+        } else {
+          const err = await response.json();
+          alert("Upload failed: " + err.detail);
+          submitCreateTopicBtn.innerText = "Create Topic";
+          submitCreateTopicBtn.disabled = false;
+        }
+      } catch (error) {
+        console.error("Network error during upload.", error);
+        submitCreateTopicBtn.innerText = "Retry Upload";
+        submitCreateTopicBtn.disabled = false;
+      }
+    });
+  }
 });
- */
-async function createTopic(courseId, topicTitle, fileObject) {
-    // 1. Generate the idempotent ID on the client
-    const topicId = crypto.randomUUID();
-
-    // 2. Build the multipart/form-data payload
-    const formData = new FormData();
-    formData.append('topic_id', topicId);
-    formData.append('title', topicTitle);
-    formData.append('file', fileObject); // This is the file from your <input type="file">
-
-    try {
-        const response = await fetch(`http://your-api-url/library/courses/${courseId}/topics`, {
-            method: 'POST',
-            headers: {
-                // IMPORTANT: Do NOT set 'Content-Type' manually when sending FormData.
-                // The browser will automatically set it to 'multipart/form-data' 
-                // and append the necessary boundary markers.
-                'Authorization': `Bearer ${localStorage.getItem('access_token')}`
-            },
-            body: formData
-        });
-
-        if (response.ok) {
-            const data = await response.json();
-            console.log("Topic created successfully:", data);
-            // Update your UI (e.g., add the new topic to the list)
-        } else {
-            const errorData = await response.json();
-            console.error("Failed to create topic:", errorData.detail);
-        }
-    } catch (error) {
-        // If the network drops here, the frontend can safely retry this exact function 
-        // with the same topicId, and your backend will seamlessly pick up the slack!
-        console.error("Network error during topic creation. Safe to retry.", error);
-    }
-}
-
-async function generateCondensedNotes(courseId, topicId) {
-    const generateBtn = document.getElementById('generate-notes-btn');
-    
-    // 1. Immediately disable the button and update the UI to indicate work is happening
-    generateBtn.disabled = true;
-    generateBtn.innerText = "Generating... (This may take a minute)";
-    generateBtn.classList.add("loading-state"); // Optional: Add CSS for a loading spinner
-
-    try {
-        const response = await fetch(`http://your-api-url/library/courses/${courseId}/topics/${topicId}/generate-notes`, {
-            method: 'POST',
-            headers: {
-                'Authorization': `Bearer ${localStorage.getItem('access_token')}`
-            }
-        });
-
-        const data = await response.json();
-
-        if (response.ok) {
-            console.log("Success:", data.message);
-            generateBtn.innerText = "Notes Generated!";
-            // Do NOT re-enable the button here. The task is done. 
-            // Trigger a UI refresh to show the new notes instead.
-        } else {
-            console.error("Failed:", data.detail);
-            // 2. ONLY re-enable the button if the request explicitly failed
-            generateBtn.disabled = false;
-            generateBtn.innerText = "Generate Notes";
-        }
-    } catch (error) {
-        console.error("Network error:", error);
-        // 2. Re-enable the button on network drop so the user can safely trigger our idempotent retry
-        generateBtn.disabled = false;
-        generateBtn.innerText = "Generate Notes";
-    }
-}
