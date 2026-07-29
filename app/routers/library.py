@@ -335,6 +335,85 @@ def create_course(
         )
 
 
+@router.delete("/courses/{course_id}", response_model=SuccessResponse)
+async def delete_course(
+    course_id: UUID, current_user: dict = Depends(get_current_user)
+):
+    user_id = current_user["user_id"]
+
+    try:
+        # 1. FETCH STORAGE PATHS BEFORE DB CASCADE
+        # We must find all topics for this course, then find all notes for those topics.
+        topics_res = (
+            supabase.table("topics")
+            .select("id")
+            .eq("course_id", str(course_id))
+            .eq("user_id", user_id)
+            .execute()
+        )
+
+        storage_paths_to_delete = []
+        if topics_res.data:
+            topic_ids = [t["id"] for t in topics_res.data]
+
+            # Fetch all notes associated with these topics
+            notes_res = (
+                supabase.table("notes")
+                .select("storage_path")
+                .in_("topic_id", topic_ids)
+                .execute()
+            )
+
+            if notes_res.data:
+                # Extract non-null storage paths
+                storage_paths_to_delete = [
+                    n["storage_path"] for n in notes_res.data if n.get("storage_path")
+                ]
+
+        # 2. ATOMIC DATABASE DELETION
+        # Thanks to ON DELETE CASCADE, this single command wipes the course,
+        # its topics, notes, document_chunks, quizzes, and chats instantly.
+        delete_res = (
+            supabase.table("courses")
+            .delete()
+            .eq("id", str(course_id))
+            .eq("user_id", user_id)
+            .execute()
+        )
+
+        if not delete_res.data:
+            raise HTTPException(
+                status_code=404, detail="Course not found or already deleted."
+            )
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        # Catch network drops or database timeouts
+        raise HTTPException(
+            status_code=500, detail=f"Failed to delete course: {str(e)}"
+        )
+
+    # 3. INSTANT GARBAGE COLLECTION (STORAGE)
+    # We do this AFTER the DB delete succeeds. If the DB fails, we don't want to
+    # accidentally delete the user's files.
+    if storage_paths_to_delete:
+        try:
+            supabase.storage.from_("notes").remove(storage_paths_to_delete)
+            print(
+                f"🗑️ Deleted {len(storage_paths_to_delete)} orphaned files for course {course_id}"
+            )
+        except Exception as storage_err:
+            # We don't crash the server here because the DB is already safely clean.
+            print(
+                f"⚠️ Warning: DB course deleted, but failed to clean up some storage files: {storage_err}"
+            )
+
+    return SuccessResponse(
+        success=True, message="Course and all associated data deleted successfully."
+    )
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 # TOPICS
 # ══════════════════════════════════════════════════════════════════════════════
@@ -877,9 +956,10 @@ async def regenerate_topic_notes(
             ).eq("type", "condensed").execute()
         except Exception as exc:
             raise HTTPException(
-                status_code=500, detail="Failed to lock the current notes for regeneration."
+                status_code=500,
+                detail="Failed to lock the current notes for regeneration.",
             )
-        
+
         # This will create a NEW record in the DB because run_notes_chain inserts a new note
         background_tasks.add_task(
             run_notes_chain,

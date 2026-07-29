@@ -538,21 +538,49 @@
             class="flex-grow overflow-y-auto px-xs py-sm flex flex-col gap-xs custom-scrollbar"
           >
             {% for course in courses %}
-            <button
-              class="course-btn w-full flex items-center justify-between p-sm rounded-lg hover:bg-surface-container-low text-left transition-colors border border-transparent shrink-0"
+            <div
+              class="course-btn w-full flex items-center justify-between p-sm rounded-lg hover:bg-surface-container-low text-left transition-colors border border-transparent shrink-0 relative cursor-pointer"
               data-course-id="{{ course.id }}"
               data-course-name="{{ course.name }}"
             >
-              <div>
-                <h3 class="font-body-md text-body-md text-on-background">
+              <div class="flex-grow min-w-0 pr-2">
+                <h3
+                  class="font-body-md text-body-md text-on-background truncate"
+                >
                   {{ course.name }}
                 </h3>
               </div>
-              <span
-                class="material-symbols-outlined text-on-surface-variant hidden chevron-icon"
-                >chevron_right</span
+
+              <div class="flex items-center shrink-0 gap-xs">
+                <span
+                  class="material-symbols-outlined text-on-surface-variant hidden chevron-icon"
+                >
+                  chevron_right
+                </span>
+
+                <button
+                  class="course-options-btn p-1 rounded-full hover:bg-surface-variant transition-colors text-on-surface-variant flex items-center justify-center"
+                >
+                  <span class="material-symbols-outlined text-[20px]"
+                    >more_vert</span
+                  >
+                </button>
+              </div>
+
+              <div
+                class="course-dropdown hidden absolute right-2 top-full mt-1 w-48 bg-surface-container-lowest border border-outline-variant rounded-lg shadow-lg z-50 flex-col py-xs"
               >
-            </button>
+                <button
+                  class="delete-course-btn px-md py-sm text-left font-body-sm text-body-sm text-error hover:bg-error/10 transition-colors w-full flex items-center gap-sm"
+                  data-course-id="{{ course.id }}"
+                >
+                  <span class="material-symbols-outlined text-[18px]"
+                    >delete</span
+                  >
+                  Delete Course
+                </button>
+              </div>
+            </div>
             {% else %}
             <p class="text-center py-lg font-body-sm text-on-surface-variant">
               No courses found. Create one to get started!
@@ -687,7 +715,10 @@
                   class="material-symbols-outlined text-primary text-[40px] group-hover:scale-110 transition-transform"
                   >cloud_upload</span
                 >
-                <p id="upload-status-text" class="font-body-sm text-body-sm text-on-surface-variant">
+                <p
+                  id="upload-status-text"
+                  class="font-body-sm text-body-sm text-on-surface-variant"
+                >
                   Drag & drop your PDF here or
                   <span class="text-primary font-semibold">browse</span>
                 </p>

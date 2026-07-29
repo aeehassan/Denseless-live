@@ -484,14 +484,57 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     });
   }
-
   // =========================================================================
-  // GLOBAL CLICK LISTENER (CLOSE DROPDOWNS)
+  // COURSE DROPDOWN & DELETE LOGIC
+  // =========================================================================
+
+  // 1. Toggle Course Dropdown
+  document.querySelectorAll(".course-options-btn").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation(); // Prevent redirect
+
+      // Go up to the parent row, then find its specific dropdown
+      const parentRow = btn.closest(".course-btn");
+      const dropdown = parentRow.querySelector(".course-dropdown");
+
+      // Close all other course dropdowns first
+      document.querySelectorAll(".course-dropdown").forEach((drop) => {
+        if (drop !== dropdown) {
+          drop.classList.add("hidden");
+          drop.classList.remove("flex");
+        }
+      });
+
+      // Toggle this specific dropdown
+      dropdown.classList.toggle("hidden");
+      dropdown.classList.toggle("flex");
+    });
+  });
+
+  // 2. Delete Course Action
+  document.querySelectorAll(".delete-course-btn").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      btn.closest(".course-dropdown").classList.add("hidden");
+
+      const courseId = btn.getAttribute("data-course-id");
+      deleteCourse(courseId);
+    });
+  });
+  // =========================================================================
+  // GLOBAL CLICK LISTENER (CLOSE ALL DROPDOWNS)
   // =========================================================================
   document.addEventListener("click", () => {
+    // Close Topic Dropdowns
     document.querySelectorAll(".topic-dropdown").forEach((d) => {
       d.classList.add("hidden");
-      d.classList.remove("flex"); // Ensure flex is removed if it was added
+      d.classList.remove("flex");
+    });
+
+    // Close Course Dropdowns
+    document.querySelectorAll(".course-dropdown").forEach((d) => {
+      d.classList.add("hidden");
+      d.classList.remove("flex");
     });
   });
 });
@@ -553,7 +596,35 @@ function startPolling(courseId, topicId) {
     }
   }, 20000); // 20 seconds
 }
+// =========================================================================
+// COURSE MANAGEMENT
+// =========================================================================
+async function deleteCourse(courseId) {
+  if (
+    !confirm(
+      "Are you sure you want to delete this course and ALL of its topics? This action cannot be undone.",
+    )
+  )
+    return;
 
+  try {
+    const response = await fetch(`/library/courses/${courseId}`, {
+      method: "DELETE",
+    });
+
+    if (response.ok) {
+      // Because courses are SSR, reloading the page is the cleanest way
+      // to wipe the state, remove the element, and reset the UI.
+      window.location.reload();
+    } else {
+      const data = await response.json();
+      alert("Failed to delete course: " + data.detail);
+    }
+  } catch (error) {
+    console.error("Network error during course deletion:", error);
+    alert("Network error. Please try again.");
+  }
+}
 // =========================================================================
 // AI NOTES GENERATION
 // =========================================================================
