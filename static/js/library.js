@@ -1,6 +1,8 @@
 document.addEventListener("DOMContentLoaded", () => {
   // State to track what is currently selected
-  let activeCourseId = null;
+    let activeCourseId = null;
+    let currentTopics = []; // NEW: Store the fetched topics
+    let activeTab = 'all';  // NEW: Track the selected tab
 
   // =========================================================================
   // COURSE SEARCH FILTER
@@ -103,6 +105,37 @@ document.addEventListener("DOMContentLoaded", () => {
     closeTopicCancelBtn.addEventListener("click", hideTopicModal);
 
   // =========================================================================
+    // TOPIC FILTER TABS
+    // =========================================================================
+    const tabAll = document.getElementById('tab-all');
+    const tabStrong = document.getElementById('tab-strong');
+    const tabWeak = document.getElementById('tab-weak');
+
+    function updateTabUI(selectedTab) {
+        activeTab = selectedTab;
+        
+        // 1. Reset all tabs to the inactive muted style
+        [tabAll, tabStrong, tabWeak].forEach(tab => {
+            if (tab) {
+                tab.className = "px-md py-sm font-label-caps text-label-caps text-on-surface-variant hover:text-on-surface transition-colors font-medium";
+            }
+        });
+
+        // 2. Apply the active bold/primary style to the clicked tab
+        const activeBtn = document.getElementById(`tab-${selectedTab}`);
+        if (activeBtn) {
+            activeBtn.className = "px-md py-sm font-label-caps text-label-caps text-primary border-b-2 border-primary transition-colors font-bold";
+        }
+
+        // 3. Re-render the list based on the new tab state
+        renderTopics();
+    }
+
+    if (tabAll) tabAll.addEventListener('click', () => updateTabUI('all'));
+    if (tabStrong) tabStrong.addEventListener('click', () => updateTabUI('strong'));
+    if (tabWeak) tabWeak.addEventListener('click', () => updateTabUI('weak'));
+
+  // =========================================================================
   // HYBRID SSR: FETCHING TOPICS WHEN A COURSE IS CLICKED
   // =========================================================================
   const courseButtons = document.querySelectorAll(".course-btn");
@@ -138,7 +171,8 @@ document.addEventListener("DOMContentLoaded", () => {
         );
         if (response.ok) {
           const data = await response.json();
-          renderTopics(data.topics); // Function defined below
+          currentTopics = data.topics; //globally
+          renderTopics(); // Function defined below
         } else {
           topicList.innerHTML =
             '<div class="p-md text-center text-error">Failed to load topics.</div>';
@@ -151,35 +185,43 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
-  function renderTopics(topics) {
-    topicList.innerHTML = "";
-    if (!topics || topics.length === 0) {
-      topicList.innerHTML = `<div class="text-center py-lg font-body-sm text-on-surface-variant">No topics found for this course.</div>`;
-      return;
-    }
+  function renderTopics() {
+        const topicList = document.getElementById('topic-performance-list');
+        topicList.innerHTML = '';
 
-    topics.forEach((topic) => {
-      const card = document.createElement("div");
-      card.className =
-        "flex items-center justify-between p-md bg-surface-container-lowest border border-outline-variant rounded-xl hover:shadow-sm transition-shadow group cursor-pointer";
+        // Temporary Mock Logic: Since the DB doesn't support Strong/Weak yet,
+        // we force an empty array if the user selects anything other than 'all'.
+        const filteredTopics = activeTab === 'all' ? currentTopics : [];
 
-      // Pending State UI Logic
-      let statusBadge = "";
-      if (topic.status === "active") {
-        statusBadge = `
+        if (!filteredTopics || filteredTopics.length === 0) {
+            let emptyMessage = activeTab === 'all' 
+                ? "No topics found for this course." 
+                : `No ${activeTab} topics identified yet. Keep studying!`;
+            
+            topicList.innerHTML = `<div class="text-center py-lg font-body-sm text-on-surface-variant">${emptyMessage}</div>`;
+            return;
+        }
+
+        filteredTopics.forEach(topic => {
+            const card = document.createElement('div');
+            card.className = "flex items-center justify-between p-md bg-surface-container-lowest border border-outline-variant rounded-xl hover:shadow-sm transition-shadow group cursor-pointer";
+            
+            let statusBadge = '';
+            if (topic.status === 'active') {
+                statusBadge = `
                 <div class="flex items-center gap-xs text-tertiary">
                     <span class="material-symbols-outlined text-[18px]">check_circle</span>
                     <span class="font-label-caps text-label-caps">Notes Ready</span>
                 </div>`;
-      } else {
-        statusBadge = `
+            } else {
+                statusBadge = `
                 <div class="flex items-center gap-xs text-on-surface-variant">
                     <span class="material-symbols-outlined text-[18px]">hourglass_empty</span>
                     <span class="font-label-caps text-label-caps">Processing...</span>
                 </div>`;
-      }
+            }
 
-      card.innerHTML = `
+            card.innerHTML = `
               <div class="flex items-center gap-md">
                 <div>
                   <h3 class="font-body-lg text-body-lg font-semibold text-on-background">${topic.title}</h3>
@@ -191,14 +233,14 @@ document.addEventListener("DOMContentLoaded", () => {
               </div>
             `;
 
-      if (topic.status === "active") {
-        card.addEventListener("click", () => {
-          window.location.href = `/library/courses/${activeCourseId}/topics/${topic.id}/study`;
+            if (topic.status === 'active') {
+                card.addEventListener('click', () => {
+                    window.location.href = `/courses/${activeCourseId}/topics/${topic.id}/study`;
+                });
+            }
+            topicList.appendChild(card);
         });
-      }
-      topicList.appendChild(card);
-    });
-  }
+    }
 
   // =========================================================================
   // CREATING A COURSE
