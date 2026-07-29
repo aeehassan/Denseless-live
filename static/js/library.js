@@ -3,6 +3,43 @@ document.addEventListener("DOMContentLoaded", () => {
   let activeCourseId = null;
 
   // =========================================================================
+  // COURSE SEARCH FILTER
+  // =========================================================================
+  const searchInput = document.getElementById("course-search-input");
+
+  if (searchInput) {
+    searchInput.addEventListener("input", (e) => {
+      const searchTerm = e.target.value.toLowerCase().trim();
+      const allCourseButtons = document.querySelectorAll(".course-btn");
+
+      let isFirstMatch = true; // Flag to track the top result
+
+      allCourseButtons.forEach((btn) => {
+        const courseName = btn.getAttribute("data-course-name").toLowerCase();
+
+        // 1. Always strip the forced hover state at the start of the loop
+        btn.classList.remove("bg-surface-container-low");
+
+        if (courseName.includes(searchTerm)) {
+          // Show the matching button
+          btn.classList.remove("hidden");
+          btn.classList.add("flex");
+
+          // 2. If there is active text and this is the first match, force the hover state
+          if (searchTerm !== "" && isFirstMatch) {
+            btn.classList.add("bg-surface-container-low");
+            isFirstMatch = false; // Lock out the remaining matches
+          }
+        } else {
+          // Hide the non-matching button
+          btn.classList.remove("flex");
+          btn.classList.add("hidden");
+        }
+      });
+    });
+  }
+
+  // =========================================================================
   // UI MODAL TOGGLES
   // =========================================================================
 

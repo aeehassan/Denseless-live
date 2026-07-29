@@ -525,6 +525,7 @@
                 >search</span
               >
               <input
+                id="course-search-input"
                 class="w-full bg-surface-container-low border-none rounded-lg pr-sm py-xs font-body-sm text-body-sm text-on-surface focus:ring-1 focus:ring-primary focus:bg-surface-container pl-10"
                 placeholder="Search courses..."
                 type="text"
@@ -613,7 +614,7 @@
                 class="flex-grow md:flex-grow-0 bg-primary text-on-primary font-body-sm text-body-sm py-xs px-md rounded-lg flex items-center justify-center gap-xs hover:opacity-90 transition-opacity shadow-sm"
               >
                 <span class="material-symbols-outlined">upload_file</span>
-                Upload Materials
+                Upload Note
               </button>
             </div>
           </header>
@@ -774,11 +775,10 @@
             <div class="flex flex-col gap-xs">
               <label
                 class="font-label-caps text-label-caps text-on-surface-variant"
-                >
+              >
                 Course Name
                 <span class="text-error">*</span>
-                </label
-              >
+              </label>
               <input
                 class="w-full bg-surface-container-low border border-outline-variant rounded-lg px-sm py-xs font-body-sm text-body-sm text-on-surface focus:ring-2 focus:ring-primary focus:outline-none transition-shadow"
                 placeholder="e.g., Cellular Respiration"
@@ -789,9 +789,9 @@
             <div class="flex flex-col gap-xs">
               <label
                 class="font-label-caps text-label-caps text-on-surface-variant"
-                >Course Code <span class="opacity-70 font-normal">(Optional)</span>
-                </label
-              >
+                >Course Code
+                <span class="opacity-70 font-normal">(Optional)</span>
+              </label>
               <input
                 class="w-full bg-surface-container-low border border-outline-variant rounded-lg px-sm py-xs font-body-sm text-body-sm text-on-surface focus:ring-2 focus:ring-primary focus:outline-none transition-shadow"
                 placeholder="e.g., BIO 101"
