@@ -241,28 +241,27 @@ document.addEventListener("DOMContentLoaded", () => {
       let isGenerating =
         localStorage.getItem("generating_" + topic.id) === "true";
 
-      if (topic.has_condensed_notes) {
-        // Safety check: if the backend is done but localStorage is stuck, clear it
-        if (isGenerating) localStorage.removeItem("generating_" + topic.id);
-
-        statusBadge = `
-                <div class="flex items-center gap-xs text-tertiary">
-                  <span class="material-symbols-outlined text-[18px]">check_circle</span>
-                  <span class="font-label-caps text-label-caps">AI Notes Ready</span>
-                </div>`;
-      } else if (isGenerating) {
-        // The topic is currently processing in the background
+      // 1. Highest Priority: Is a background task actively running?
+      if (isGenerating) {
         statusBadge = `
                 <div class="flex items-center gap-xs text-on-surface-variant">
                   <span class="material-symbols-outlined text-[18px]">hourglass_empty</span>
                   <button class="text-primary font-label-caps text-label-caps opacity-50 cursor-not-allowed" disabled>Generating...</button>
                 </div>`;
 
-        // If the user just refreshed the page, the button stays locked,
-        // but we must restart the JavaScript background checking loop!
+        // Keep polling alive if the user refreshed the page
         startPolling(activeCourseId, topic.id);
+
+        // 2. Second Priority: Are there notes ready in the database?
+      } else if (topic.has_condensed_notes) {
+        statusBadge = `
+                <div class="flex items-center gap-xs text-tertiary">
+                  <span class="material-symbols-outlined text-[18px]">check_circle</span>
+                  <span class="font-label-caps text-label-caps">AI Notes Ready</span>
+                </div>`;
+
+        // 3. Fallback: No notes, no active task.
       } else {
-        // Default: Render the clickable button
         statusBadge = `
                 <div class="flex items-center gap-xs text-on-surface-variant">
                   <span class="material-symbols-outlined text-[18px]">radio_button_unchecked</span>
@@ -501,16 +500,41 @@ document.addEventListener("DOMContentLoaded", () => {
 // BACKGROUND POLLING
 // =========================================================================
 function startPolling(courseId, topicId) {
-  // If we are already polling this topic, do not start a second loop
   if (activePolls[topicId]) return;
 
+  let attempts = 0;
+  const maxAttempts = 30; // 15 attempts * 20 seconds = 10 minutes timeout
+
   activePolls[topicId] = setInterval(async () => {
+    attempts++;
+
+    // If it takes longer than 5 minutes, assume failure and kill the loop
+    if (attempts > maxAttempts) {
+      clearInterval(activePolls[topicId]);
+      delete activePolls[topicId];
+      localStorage.removeItem("generating_" + topicId);
+      alert("The AI generation took too long or failed. Please try again.");
+
+      if (activeCourseId === courseId) {
+        document.querySelector(`[data-course-id="${courseId}"]`).click();
+      }
+      return;
+    }
+
     try {
-      const response = await fetch(`/library/courses/${courseId}/topics`);
+      const response = await fetch(`/library/courses/${courseId}/topics`, {
+        method: "GET",
+        credentials: "same-origin", // <-- Forces the browser to attach your HttpOnly cookie
+      });
+
+      // Kill loop and redirect if session died
+      if (response.status === 401) {
+        clearInterval(activePolls[topicId]);
+        window.location.href = "/auth/login";
+        return;
+      }
       if (response.ok) {
         const data = await response.json();
-
-        // Find the specific topic we are polling for
         const topic = data.topics.find((t) => t.id === topicId);
 
         if (topic && topic.has_condensed_notes) {
@@ -519,7 +543,6 @@ function startPolling(courseId, topicId) {
           delete activePolls[topicId];
           localStorage.removeItem("generating_" + topicId);
 
-          // Refresh the UI ONLY if the user is still looking at this course
           if (activeCourseId === courseId) {
             document.querySelector(`[data-course-id="${courseId}"]`).click();
           }
@@ -528,7 +551,7 @@ function startPolling(courseId, topicId) {
     } catch (e) {
       console.error("Polling network error. Will retry in 20s.", e);
     }
-  }, 20000); // 20,000 milliseconds = 20 seconds
+  }, 20000); // 20 seconds
 }
 
 // =========================================================================

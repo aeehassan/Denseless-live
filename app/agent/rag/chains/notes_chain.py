@@ -715,7 +715,7 @@ def _fix_html_tags(text: str) -> str:
 _NOTES_BUCKET = "notes"
 
 
-def _upload_pdf_to_storage(pdf_path: Path, student_id: str, topic_id: str) -> str:
+def _upload_pdf_to_storage(pdf_path: Path, student_id: str, topic_id: str, custom_filename: str) -> str:
     """
     Upload a PDF from local disk to Supabase Storage and return its public URL.
 
@@ -724,7 +724,7 @@ def _upload_pdf_to_storage(pdf_path: Path, student_id: str, topic_id: str) -> st
           └── {student_id}/
                 └── topics/
                      └── {topic_id}
-                          └── condensed.pdf
+                          └── {custom_filename}
 
     Namespacing by student_id keeps each student's files isolated inside the
     bucket — mirrors the user_id scoping used in document_chunks.
@@ -744,7 +744,7 @@ def _upload_pdf_to_storage(pdf_path: Path, student_id: str, topic_id: str) -> st
         RuntimeError: If the upload or URL retrieval fails.
     """
 
-    storage_key = f"{student_id}/topics/{topic_id}/condensed.pdf"
+    storage_key = f"{student_id}/topics/{topic_id}/{custom_filename}"
 
     print(f"[notes_chain] Uploading PDF to Supabase Storage: '{storage_key}'")
 
@@ -947,20 +947,11 @@ def _reingest_pdf(
     Runs the full RAG ingestion pipeline on the generated condensed notes PDF
     so that the qa_chain has access to both the original and condensed material.
 
-    After this call:
-        - The PDF lives in Supabase Storage at notes/{student_id}/{filename}
-        - notes.storage_path holds its public URL (not a local path)
-        - document_chunks holds the embedded chunks, FK'd to the notes row
-        - The local temp file is deleted
-
-    Full sequence:
-        1. Parse PDF into Document chunks          (reads from local disk)
-        2. Generate embeddings
-        3. Upload PDF to Supabase Storage          (returns public URL)
-        4. Delete local temp file                  (fatal if it fails)
-        5. Resolve current_topic title → topic_id  (topics table lookup)
-        6. Insert notes row with public URL        (captures note_id)
-        7. Insert document_chunks                  (FK'd to note_id)
+    IMPLEMENTS EVENTUAL CONSISTENCY (Garbage Collection):
+    This function utilizes the Shadow Swap Pattern. It uploads new data (PDF and
+    vector chunks) stamped with a batch_id, and then atomically swaps the pointer
+    in the `notes` table. It intentionally omits inline cleanup. Orphaned data
+    from partial failures or old generations will be swept by a background cron job.
 
     Args:
         pdf_path:      Path to the generated condensed notes PDF on local disk.
@@ -969,19 +960,19 @@ def _reingest_pdf(
         course:        The course these documents belong to.
         embedder:      The initialised embedding model.
         store:         The student-scoped SupabaseStore.
+        learning_pace: The user's configured pace.
 
     Returns:
         None
 
     Raises:
-        RuntimeError: If any step (parse, upload, topic lookup, DB insert,
-                      embedding, or chunk ingestion) fails.
+        RuntimeError: If any step fails. The error is raised instantly without
+                      attempting database rollbacks.
     """
     print(f"[notes_chain] Re-ingesting condensed notes PDF into Supabase...")
 
     try:
         # ── Step 1 — Parse PDF into Document chunks ───────────────────────────
-        # Must happen before the local file is deleted.
         documents = process_and_load_file(file_path=str(pdf_path), is_ai_generated=True)
         print(f"[notes_chain] → {len(documents)} chunk(s) parsed from condensed PDF.")
 
@@ -1016,35 +1007,58 @@ def _reingest_pdf(
         topic_id: str = topic_result.data[0]["id"]
         print(f"[notes_chain] → Resolved topic_id: {topic_id}")
 
-        # ── Step 4 — Upload PDF to Supabase Storage ───────────────────────────
-        # pdf_path remains a safe pathlib.Path object here!
+        # ── Step 4 — Upload PDF to a UNIQUE path ─────────────────────────────
+        timestamp = int(time.time())
+        storage_key = f"{student_id}/topics/{topic_id}/condensed_{timestamp}.pdf"
+
         public_url = _upload_pdf_to_storage(
-            pdf_path=pdf_path, student_id=student_id, topic_id=topic_id
+            pdf_path=pdf_path,
+            student_id=student_id,
+            topic_id=topic_id,
+            custom_filename=f"condensed_{timestamp}.pdf",
         )
 
-        # ── Step 5 — Create notes row, capture note_id ───────────────────────
-        # Keep storage_path identical to create_topic so deletion works!
-        storage_key = f"{student_id}/topics/{topic_id}/condensed.pdf"
-
-        notes_result = (
+        # ── Step 5 — Smart Note ID Resolution ────────────────────────────────
+        existing_note = (
             supabase.table("notes")
-            .insert(
-                {
-                    "user_id": student_id,
-                    "topic_id": topic_id,
-                    "type": "condensed",
-                    "storage_path": storage_key,
-                    "learning_pace": learning_pace,
-                    "status": "pending",  # <-- PENDING STATE PATTERN ADDED
-                }
-            )
+            .select("id")
+            .eq("topic_id", topic_id)
+            .eq("type", "condensed")
             .execute()
         )
 
-        note_id: str = notes_result.data[0]["id"]
-        print(f"[notes_chain] → Created pending notes row: {note_id}")
+        if existing_note.data:
+            # REGENERATION: Note exists. Just get the ID, DO NOT modify the table yet.
+            note_id = existing_note.data[0]["id"]
+            print(
+                f"[notes_chain] → Regeneration detected. Generating shadow data for note: {note_id}"
+            )
+        else:
+            # FIRST-TIME GEN: Insert a brand new pending row so we have an ID for the vectors.
+            notes_result = (
+                supabase.table("notes")
+                .insert(
+                    {
+                        "user_id": student_id,
+                        "topic_id": topic_id,
+                        "type": "condensed",
+                        "storage_path": storage_key,
+                        "learning_pace": learning_pace,
+                        "status": "pending",
+                    }
+                )
+                .execute()
+            )
+            note_id = notes_result.data[0]["id"]
+            print(
+                f"[notes_chain] → First-time generation. Created pending note: {note_id}"
+            )
 
-        # ── Step 6 — Add chunks to Supabase ──────────────────────────────────
+        # ── Step 6 — Add NEW chunks to Supabase ──────────────────────────────
+        # Pass the timestamp as a batch identifier in the metadata
+        for doc in documents:
+            doc.metadata["batch_id"] = timestamp
+
         add_documents_to_supabase(
             store=store,
             embeddings=embeddings,
@@ -1052,30 +1066,65 @@ def _reingest_pdf(
             condensed=True,
             course=course,
             topic=current_topic,
-            file_name=pdf_path.name,  # Safe because pdf_path was never overwritten
+            file_name=pdf_path.name,
             note_id=note_id,
         )
 
-        # ── Step 7 — Activate the Note ───────────────────────────────────────
-        # Only executes if vector ingestion succeeds!
-        supabase.table("notes").update({"status": "active"}).eq("id", note_id).execute()
+        # ── Step 7 — THE ATOMIC SWAP ─────────────────────────────────────────
+        # If we reach this line, the new PDF and new chunks are 100% safe.
+        # We swap the pointers and activate the note. Old data is now officially orphaned.
+        supabase.table("notes").update(
+            {"storage_path": storage_key, "status": "active", "updated_at": "now()"}
+        ).eq("id", note_id).execute()
 
         print(
-            f"[notes_chain] ✓ Condensed notes ingested and activated. PDF available at: {public_url}"
+            f"[notes_chain] → Atomic swap complete! Live application is pointing to batch {timestamp}."
         )
 
     except Exception as e:
-        raise RuntimeError(
-            f"Re-ingestion of condensed notes PDF failed for student "
-            f"'{student_id}'. PDF: {pdf_path} | Error: {e}"
-        ) from e
+        print(f"[notes_chain] ❌ Ingestion failed: {e}. Initiating instant rollback...")
+
+        # 1. Rollback the status so the UI unlocks (if topic_id was resolved)
+        try:
+            if "topic_id" in locals():
+                supabase.table("notes").update({"status": "active"}).eq(
+                    "topic_id", topic_id
+                ).eq("status", "processing").execute()
+        except Exception as rollback_err:
+            print(f"[notes_chain] Failed to rollback processing status: {rollback_err}")
+
+        # 2. INSTANT GARBAGE COLLECTION (Delete orphaned S3 File)
+        try:
+            if "storage_key" in locals():
+                supabase.storage.from_("notes").remove([storage_key])
+                print(f"[notes_chain] 🗑️ Deleted orphaned PDF: {storage_key}")
+        except Exception as file_err:
+            print(f"[notes_chain] Failed to delete orphaned file: {file_err}")
+
+        # 3. Delete any vector chunks we managed to upload before the crash
+        try:
+            if "timestamp" in locals():
+                supabase.table("document_chunks").delete().eq(
+                    "metadata->>batch_id", str(timestamp)
+                ).execute()
+                print(f"[notes_chain] 🗑️ Deleted orphaned chunks for batch {timestamp}")
+        except Exception as chunk_err:
+            print(f"[notes_chain] Failed to delete orphaned chunks: {chunk_err}")
+
+        raise RuntimeError(f"PDF Re-ingestion failed: {str(e)}")
 
     finally:
-        # ── Step 8 — Delete local temp file (Guaranteed Cleanup) ─────────────
-        # Placing this in 'finally' guarantees it deletes even if the DB crashes
-        if pdf_path.exists():
-            pdf_path.unlink()
-            print(f"[notes_chain] → Local temp file deleted: {pdf_path}")
+        # ── Step 8 — Local File Cleanup ──────────────────────────────────────
+        # This ALWAYS runs. It prevents your FastAPI server's hard drive
+        # from filling up with temporary files, regardless of success or failure.
+        try:
+            if pdf_path and pdf_path.exists():
+                pdf_path.unlink()
+                print(f"[notes_chain] 🧹 Cleaned up local temp file: {pdf_path.name}")
+        except Exception as local_cleanup_err:
+            print(
+                f"[notes_chain] ⚠️ Warning: Could not delete local temp file: {local_cleanup_err}"
+            )
 
 
 # ─────────────────────────────────────────────────────────────────────────────

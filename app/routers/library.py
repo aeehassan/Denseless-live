@@ -141,6 +141,7 @@ def _get_notes_types(topic_ids: List[str]) -> dict:
             supabase.table("notes")
             .select("topic_id, type")
             .in_("topic_id", topic_ids)
+            .eq("status", "active")
             .execute()
         )
     except Exception as e:
@@ -870,6 +871,15 @@ async def regenerate_topic_notes(
             store=store, topic=topic_title, course=course["name"]
         )
 
+        try:
+            supabase.table("notes").update({"status": "processing"}).eq(
+                "topic_id", str(topic_id)
+            ).eq("type", "condensed").execute()
+        except Exception as exc:
+            raise HTTPException(
+                status_code=500, detail="Failed to lock the current notes for regeneration."
+            )
+        
         # This will create a NEW record in the DB because run_notes_chain inserts a new note
         background_tasks.add_task(
             run_notes_chain,
