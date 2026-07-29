@@ -3,6 +3,69 @@ document.addEventListener("DOMContentLoaded", () => {
   let activeCourseId = null;
 
   // =========================================================================
+  // UI MODAL TOGGLES
+  // =========================================================================
+
+  // --- Course Modal ---
+  const courseModal = document.getElementById("create-course-modal");
+  const addCourseBtn = document.getElementById("add-course-btn");
+  const closeCourseXBtn = document.getElementById("close-course-modal-x-btn");
+  const closeCourseCancelBtn = document.getElementById(
+    "close-course-modal-cancel-btn",
+  );
+
+  function hideCourseModal() {
+    if (courseModal) {
+      courseModal.classList.add("hidden");
+      courseModal.classList.remove("flex");
+    }
+  }
+
+  if (addCourseBtn) {
+    addCourseBtn.addEventListener("click", () => {
+      courseModal.classList.remove("hidden");
+      courseModal.classList.add("flex");
+    });
+  }
+  if (closeCourseXBtn)
+    closeCourseXBtn.addEventListener("click", hideCourseModal);
+  if (closeCourseCancelBtn)
+    closeCourseCancelBtn.addEventListener("click", hideCourseModal);
+
+  // --- Topic Modal ---
+  const topicModal = document.getElementById("create-topic-modal");
+  const createTopicCard = document.getElementById("create-topic-card"); // The dashed card
+  const uploadPdfBtn = document.getElementById("upload-pdf-btn"); // The top right button
+  const closeTopicXBtn = document.getElementById("close-modal-x-btn");
+  const closeTopicCancelBtn = document.getElementById("close-modal-cancel-btn");
+
+  function showTopicModal() {
+    // Only open if a course is selected!
+    if (!activeCourseId) {
+      alert("Please select a course from the left panel first.");
+      return;
+    }
+    if (topicModal) {
+      topicModal.classList.remove("hidden");
+      topicModal.classList.add("flex");
+    }
+  }
+
+  function hideTopicModal() {
+    if (topicModal) {
+      topicModal.classList.add("hidden");
+      topicModal.classList.remove("flex");
+    }
+  }
+
+  if (createTopicCard)
+    createTopicCard.addEventListener("click", showTopicModal);
+  if (uploadPdfBtn) uploadPdfBtn.addEventListener("click", showTopicModal);
+  if (closeTopicXBtn) closeTopicXBtn.addEventListener("click", hideTopicModal);
+  if (closeTopicCancelBtn)
+    closeTopicCancelBtn.addEventListener("click", hideTopicModal);
+
+  // =========================================================================
   // HYBRID SSR: FETCHING TOPICS WHEN A COURSE IS CLICKED
   // =========================================================================
   const courseButtons = document.querySelectorAll(".course-btn");
@@ -33,7 +96,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
       try {
         // Cookies are sent automatically; no Authorization header needed!
-        const response = await fetch(`/library/courses/${activeCourseId}/topics`);
+        const response = await fetch(
+          `/library/courses/${activeCourseId}/topics`,
+        );
         if (response.ok) {
           const data = await response.json();
           renderTopics(data.topics); // Function defined below
@@ -167,10 +232,13 @@ document.addEventListener("DOMContentLoaded", () => {
       formData.append("file", pdfFile);
 
       try {
-        const response = await fetch(`/library/courses/${activeCourseId}/topics`, {
-          method: "POST",
-          body: formData, // Browser sets Content-Type automatically
-        });
+        const response = await fetch(
+          `/library/courses/${activeCourseId}/topics`,
+          {
+            method: "POST",
+            body: formData, // Browser sets Content-Type automatically
+          },
+        );
 
         if (response.ok) {
           // Refresh the specific course's topics to show the new one
