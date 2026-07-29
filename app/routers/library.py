@@ -44,6 +44,7 @@ from fastapi import (
     status,
     Request,
 )
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 
@@ -533,7 +534,11 @@ async def create_topic(
             tmp.write(contents)
             tmp.flush()
             tmp_path = tmp.name
-        documents = process_and_load_file(tmp_path)
+            
+        # --- THE FIX: Offload the blocking function to a background thread ---
+        # We pass the function name first, followed by the arguments it needs.
+        documents = await run_in_threadpool(process_and_load_file, tmp_path)
+        
     except Exception as exc:
         logger.error(f"Data ingestion failed for topic {topic_id}: {exc}")
         raise HTTPException(
