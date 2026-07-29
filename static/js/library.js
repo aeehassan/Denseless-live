@@ -254,10 +254,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
         // 2. Second Priority: Are there notes ready in the database?
       } else if (topic.has_condensed_notes) {
+        // NEW: Added 'workspace-link-btn', 'cursor-pointer', and 'hover:opacity-80'
         statusBadge = `
-                <div class="flex items-center gap-xs text-tertiary">
+                <div class="workspace-link-btn flex items-center gap-xs text-tertiary cursor-pointer hover:opacity-80 transition-opacity">
                   <span class="material-symbols-outlined text-[18px]">check_circle</span>
-                  <span class="font-label-caps text-label-caps">AI Notes Ready</span>
+                  <span class="font-label-caps text-label-caps hover:underline">AI Notes Ready</span>
                 </div>`;
 
         // 3. Fallback: No notes, no active task.
@@ -295,18 +296,18 @@ document.addEventListener("DOMContentLoaded", () => {
               </div>
             `;
 
-      // 1. Primary Card Click (Workspace Redirect)
-      if (topic.status === "active") {
-        card.addEventListener("click", () => {
-          window.location.href = `/library/courses/${activeCourseId}/topics/${topic.id}/study`;
-        });
-      } else {
-        // If notes aren't ready, bind the first-time generation button
-        const genBtn = card.querySelector(".generate-btn");
-        if (genBtn) {
-          genBtn.addEventListener("click", (e) => {
-            e.stopPropagation();
-            generateCondensedNotes(activeCourseId, topic.id, genBtn);
+      // 1. Primary Card Click (Workspace Fetch / Redirect)
+      // 1. Badge Click (Workspace Fetch / Redirect)
+      // 1. Badge Click (Direct Endpoint Navigation)
+      if (topic.has_condensed_notes) {
+        const readyBadge = card.querySelector(".workspace-link-btn");
+
+        if (readyBadge) {
+          readyBadge.addEventListener("click", (e) => {
+            e.stopPropagation(); // Prevent bubbling
+
+            // Directly navigate the browser window to the study endpoint URL
+            window.location.href = `/library/courses/${activeCourseId}/topics/${topic.id}/study`;
           });
         }
       }
