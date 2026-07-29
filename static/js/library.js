@@ -1,12 +1,11 @@
+// State variables must be global so network functions can read/modify them
+let activeCourseId = null;
+let currentTopics = []; // NEW: Store the fetched topics
+let activeTab = "all"; // NEW: Track the selected tab
+// Track active polling intervals to prevent duplicate requests
+const activePolls = {};
+
 document.addEventListener("DOMContentLoaded", () => {
-  // State to track what is currently selected
-  let activeCourseId = null;
-  let currentTopics = []; // NEW: Store the fetched topics
-  let activeTab = "all"; // NEW: Track the selected tab
-
-  // Track active polling intervals to prevent duplicate requests
-  const activePolls = {};
-
   // =========================================================================
   // COURSE SEARCH FILTER
   // =========================================================================
@@ -272,117 +271,86 @@ document.addEventListener("DOMContentLoaded", () => {
       }
 
       card.innerHTML = `
-              <div class="flex items-center gap-md">
+              <div class="flex items-center gap-md flex-grow">
                 <div>
                   <h3 class="font-body-lg text-body-lg font-semibold text-on-background">${topic.title}</h3>
                 </div>
               </div>
-              <div class="flex items-center gap-sm shrink-0">
+              <div class="flex items-center gap-sm shrink-0 relative">
                 ${statusBadge}
-                <span class="material-symbols-outlined text-on-surface-variant">chevron_right</span>
+                
+                <!-- NEW: Kebab Menu Button -->
+                <button class="topic-options-btn p-xs rounded-full hover:bg-surface-container transition-colors text-on-surface-variant flex items-center justify-center">
+                  <span class="material-symbols-outlined text-[20px]">more_vert</span>
+                </button>
+
+                <!-- NEW: Floating Dropdown Menu -->
+                <div class="topic-dropdown hidden absolute right-0 top-full mt-xs w-48 bg-surface-container-lowest border border-outline-variant rounded-lg shadow-lg z-50 flex-col py-xs">
+                  <button class="regenerate-btn px-md py-sm text-left font-body-sm text-body-sm text-on-surface hover:bg-surface-container-low transition-colors w-full flex items-center gap-sm">
+                    <span class="material-symbols-outlined text-[18px]">refresh</span> Regenerate
+                  </button>
+                  <button class="delete-btn px-md py-sm text-left font-body-sm text-body-sm text-error hover:bg-error/10 transition-colors w-full flex items-center gap-sm">
+                    <span class="material-symbols-outlined text-[18px]">delete</span> Delete
+                  </button>
+                </div>
               </div>
             `;
 
-      if (topic.has_condensed_notes) {
-        // If ready, clicking the card goes to the study workspace
+      // 1. Primary Card Click (Workspace Redirect)
+      if (topic.status === "active") {
         card.addEventListener("click", () => {
           window.location.href = `/library/courses/${activeCourseId}/topics/${topic.id}/study`;
         });
       } else {
-        // If NOT ready, bind the click event strictly to the Generate button
+        // If notes aren't ready, bind the first-time generation button
         const genBtn = card.querySelector(".generate-btn");
         if (genBtn) {
           genBtn.addEventListener("click", (e) => {
-            e.stopPropagation(); // <-- Prevents the card itself from registering the click
+            e.stopPropagation();
             generateCondensedNotes(activeCourseId, topic.id, genBtn);
           });
         }
       }
+
+      // 2. Dropdown Menu Toggle
+      const optionsBtn = card.querySelector(".topic-options-btn");
+      const dropdown = card.querySelector(".topic-dropdown");
+
+      if (optionsBtn && dropdown) {
+        optionsBtn.addEventListener("click", (e) => {
+          e.stopPropagation(); // Prevent redirect
+
+          // Close all other open dropdowns first for a clean UI
+          document.querySelectorAll(".topic-dropdown").forEach((drop) => {
+            if (drop !== dropdown) drop.classList.add("hidden");
+          });
+
+          dropdown.classList.toggle("hidden");
+          dropdown.classList.toggle("flex");
+        });
+      }
+
+      // 3. Delete Action
+      const deleteBtn = card.querySelector(".delete-btn");
+      if (deleteBtn) {
+        deleteBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          dropdown.classList.add("hidden"); // Hide menu
+          deleteTopic(activeCourseId, topic.id);
+        });
+      }
+
+      // 4. Regenerate Action
+      const regenerateBtn = card.querySelector(".regenerate-btn");
+      if (regenerateBtn) {
+        regenerateBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          dropdown.classList.add("hidden"); // Hide menu
+          regenerateNotes(activeCourseId, topic.id);
+        });
+      }
       topicList.appendChild(card);
     });
-  }
-
-  // =========================================================================
-  // BACKGROUND POLLING
-  // =========================================================================
-  function startPolling(courseId, topicId) {
-    // If we are already polling this topic, do not start a second loop
-    if (activePolls[topicId]) return;
-
-    activePolls[topicId] = setInterval(async () => {
-      try {
-        const response = await fetch(`/library/courses/${courseId}/topics`);
-        if (response.ok) {
-          const data = await response.json();
-
-          // Find the specific topic we are polling for
-          const topic = data.topics.find((t) => t.id === topicId);
-
-          if (topic && topic.has_condensed_notes) {
-            // Task finished! Stop the loop and clear persistent storage
-            clearInterval(activePolls[topicId]);
-            delete activePolls[topicId];
-            localStorage.removeItem("generating_" + topicId);
-
-            // Refresh the UI ONLY if the user is still looking at this course
-            if (activeCourseId === courseId) {
-              document.querySelector(`[data-course-id="${courseId}"]`).click();
-            }
-          }
-        }
-      } catch (e) {
-        console.error("Polling network error. Will retry in 30s.", e);
-      }
-    }, 30000); // 30,000 milliseconds = 30 seconds
-  }
-  // =========================================================================
-  // AI NOTES GENERATION
-  // =========================================================================
-  async function generateCondensedNotes(courseId, topicId, buttonElement) {
-    // 1. Instantly update UI
-    buttonElement.disabled = true;
-    buttonElement.innerText = "Generating...";
-    buttonElement.classList.remove("hover:underline");
-    buttonElement.classList.add("opacity-50", "cursor-not-allowed");
-
-    // 2. Lock it into the browser's persistent memory
-    localStorage.setItem("generating_" + topicId, "true");
-
-    try {
-      const response = await fetch(
-        `/library/courses/${courseId}/topics/${topicId}/generate-notes`,
-        {
-          method: "POST",
-        },
-      );
-
-      if (response.ok) {
-        // Success: Start polling the database and refresh the UI to apply the lock
-        startPolling(courseId, topicId);
-        document.querySelector(`[data-course-id="${courseId}"]`).click();
-      } else {
-        // Failed: Unlock persistent memory
-        localStorage.removeItem("generating_" + topicId);
-
-        const data = await response.json();
-        console.error("Failed:", data.detail);
-        alert("Generation failed: " + data.detail);
-
-        buttonElement.disabled = false;
-        buttonElement.innerText = "Generate Notes";
-        buttonElement.classList.add("hover:underline");
-        buttonElement.classList.remove("opacity-50", "cursor-not-allowed");
-      }
-    } catch (error) {
-      // Failed: Unlock persistent memory
-      localStorage.removeItem("generating_" + topicId);
-      console.error("Network error:", error);
-
-      buttonElement.disabled = false;
-      buttonElement.innerText = "Generate Notes";
-      buttonElement.classList.add("hover:underline");
-      buttonElement.classList.remove("opacity-50", "cursor-not-allowed");
-    }
   }
 
   // =========================================================================
@@ -517,4 +485,164 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     });
   }
+
+  // =========================================================================
+  // GLOBAL CLICK LISTENER (CLOSE DROPDOWNS)
+  // =========================================================================
+  document.addEventListener("click", () => {
+    document.querySelectorAll(".topic-dropdown").forEach((d) => {
+      d.classList.add("hidden");
+      d.classList.remove("flex"); // Ensure flex is removed if it was added
+    });
+  });
 });
+
+// =========================================================================
+// BACKGROUND POLLING
+// =========================================================================
+function startPolling(courseId, topicId) {
+  // If we are already polling this topic, do not start a second loop
+  if (activePolls[topicId]) return;
+
+  activePolls[topicId] = setInterval(async () => {
+    try {
+      const response = await fetch(`/library/courses/${courseId}/topics`);
+      if (response.ok) {
+        const data = await response.json();
+
+        // Find the specific topic we are polling for
+        const topic = data.topics.find((t) => t.id === topicId);
+
+        if (topic && topic.has_condensed_notes) {
+          // Task finished! Stop the loop and clear persistent storage
+          clearInterval(activePolls[topicId]);
+          delete activePolls[topicId];
+          localStorage.removeItem("generating_" + topicId);
+
+          // Refresh the UI ONLY if the user is still looking at this course
+          if (activeCourseId === courseId) {
+            document.querySelector(`[data-course-id="${courseId}"]`).click();
+          }
+        }
+      }
+    } catch (e) {
+      console.error("Polling network error. Will retry in 20s.", e);
+    }
+  }, 20000); // 20,000 milliseconds = 20 seconds
+}
+
+// =========================================================================
+// AI NOTES GENERATION
+// =========================================================================
+async function generateCondensedNotes(courseId, topicId, buttonElement) {
+  // 1. Instantly update UI
+  buttonElement.disabled = true;
+  buttonElement.innerText = "Generating...";
+  buttonElement.classList.remove("hover:underline");
+  buttonElement.classList.add("opacity-50", "cursor-not-allowed");
+
+  // 2. Lock it into the browser's persistent memory
+  localStorage.setItem("generating_" + topicId, "true");
+
+  try {
+    const response = await fetch(
+      `/library/courses/${courseId}/topics/${topicId}/generate-notes`,
+      {
+        method: "POST",
+      },
+    );
+
+    if (response.ok) {
+      // Success: Start polling the database and refresh the UI to apply the lock
+      startPolling(courseId, topicId);
+      document.querySelector(`[data-course-id="${courseId}"]`).click();
+    } else {
+      // Failed: Unlock persistent memory
+      localStorage.removeItem("generating_" + topicId);
+
+      const data = await response.json();
+      console.error("Failed:", data.detail);
+      alert("Generation failed: " + data.detail);
+
+      buttonElement.disabled = false;
+      buttonElement.innerText = "Generate Notes";
+      buttonElement.classList.add("hover:underline");
+      buttonElement.classList.remove("opacity-50", "cursor-not-allowed");
+    }
+  } catch (error) {
+    // Failed: Unlock persistent memory
+    localStorage.removeItem("generating_" + topicId);
+    console.error("Network error:", error);
+
+    buttonElement.disabled = false;
+    buttonElement.innerText = "Generate Notes";
+    buttonElement.classList.add("hover:underline");
+    buttonElement.classList.remove("opacity-50", "cursor-not-allowed");
+  }
+}
+
+// =========================================================================
+// TOPIC MANAGEMENT (DELETE & REGENERATE)
+// =========================================================================
+
+async function deleteTopic(courseId, topicId) {
+  if (
+    !confirm(
+      "Are you sure you want to delete this topic and all its notes? This cannot be undone.",
+    )
+  )
+    return;
+
+  try {
+    const response = await fetch(
+      `/library/courses/${courseId}/topics/${topicId}`,
+      {
+        method: "DELETE",
+      },
+    );
+
+    if (response.ok) {
+      // Trigger a UI refresh to remove the card from the list
+      document.querySelector(`[data-course-id="${courseId}"]`).click();
+    } else {
+      const data = await response.json();
+      alert("Failed to delete topic: " + data.detail);
+    }
+  } catch (error) {
+    console.error("Network error during deletion:", error);
+    alert("Network error. Please try again.");
+  }
+}
+
+async function regenerateNotes(courseId, topicId) {
+  // 1. Lock UI state so the user sees the "Generating..." hourglass
+  localStorage.setItem("generating_" + topicId, "true");
+  // Immediately refresh the UI to show the locked state
+  document.querySelector(`[data-course-id="${courseId}"]`).click();
+
+  try {
+    const response = await fetch(
+      `/library/courses/${courseId}/topics/${topicId}/regenerate-notes`,
+      {
+        method: "POST",
+      },
+    );
+
+    if (response.ok) {
+      // Start polling just like the original generation!
+      startPolling(courseId, topicId);
+    } else {
+      // Revert state on failure
+      localStorage.removeItem("generating_" + topicId);
+      document.querySelector(`[data-course-id="${courseId}"]`).click();
+
+      const data = await response.json();
+      alert("Regeneration failed: " + data.detail);
+    }
+  } catch (error) {
+    localStorage.removeItem("generating_" + topicId);
+    document.querySelector(`[data-course-id="${courseId}"]`).click();
+    console.error("Network error during regeneration:", error);
+    alert("Network error. Please try again.");
+  }
+}

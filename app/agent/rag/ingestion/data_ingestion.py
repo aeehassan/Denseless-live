@@ -94,6 +94,7 @@ def process_and_load_file(
     file_path: str,
     max_characters: int = 1000,
     overlap: int = 200,
+    is_ai_generated: bool = False,
 ) -> List[Document]:
     """
     Parse a text-based PDF into categorized LangChain Documents using
@@ -142,6 +143,8 @@ def process_and_load_file(
         overlap:        Character overlap between consecutive splits of a single
                         oversized element (default 200). Has no effect on
                         elements already within max_characters.
+        is_ai_generated: a conditional flag into a generic function so the API 
+                        call can adjust the execution parameters.
 
     Returns:
         A list of LangChain ``Document`` objects, each representing one element
@@ -175,12 +178,16 @@ def process_and_load_file(
 
     print(f"Processing: {pdf.name}")
 
+    # Determine parsing strategy based on file origin
+    parse_strategy = "fast" if is_ai_generated else "hi_res"
+    
     # 2. Partition into raw elements — no chunking_strategy so categories are preserved
     elements = partition_via_api(
         filename=str(pdf),
-        strategy="hi_res",  # advanced model for complex pdfs, research papers and includes images
+        strategy=parse_strategy,  # advanced model for complex pdfs, research papers and includes images
         api_key=api_key,
         api_url=api_url,
+        request_timeout=120,     # <-- ADDED 2-MINUTE TIMEOUT
     )
 
     # 3 & 4. Filter and track current section

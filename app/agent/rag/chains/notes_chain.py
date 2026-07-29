@@ -982,7 +982,7 @@ def _reingest_pdf(
     try:
         # ── Step 1 — Parse PDF into Document chunks ───────────────────────────
         # Must happen before the local file is deleted.
-        documents = process_and_load_file(file_path=str(pdf_path))
+        documents = process_and_load_file(file_path=str(pdf_path), is_ai_generated=True)
         print(f"[notes_chain] → {len(documents)} chunk(s) parsed from condensed PDF.")
 
         # ── Step 2 — Generate embeddings ─────────────────────────────────────
@@ -1035,7 +1035,7 @@ def _reingest_pdf(
                     "type": "condensed",
                     "storage_path": storage_key,
                     "learning_pace": learning_pace,
-                    "status": "pending"  # <-- PENDING STATE PATTERN ADDED
+                    "status": "pending",  # <-- PENDING STATE PATTERN ADDED
                 }
             )
             .execute()
@@ -1076,8 +1076,8 @@ def _reingest_pdf(
         if pdf_path.exists():
             pdf_path.unlink()
             print(f"[notes_chain] → Local temp file deleted: {pdf_path}")
-            
-            
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # MAIN CHAIN FUNCTION
 # ─────────────────────────────────────────────────────────────────────────────
