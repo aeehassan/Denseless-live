@@ -4,6 +4,9 @@ document.addEventListener("DOMContentLoaded", () => {
   let currentTopics = []; // NEW: Store the fetched topics
   let activeTab = "all"; // NEW: Track the selected tab
 
+  // Track active polling intervals to prevent duplicate requests
+  const activePolls = {};
+
   // =========================================================================
   // COURSE SEARCH FILTER
   // =========================================================================
@@ -236,15 +239,31 @@ document.addEventListener("DOMContentLoaded", () => {
         "flex items-center justify-between p-md bg-surface-container-lowest border border-outline-variant rounded-xl hover:shadow-sm transition-shadow group";
 
       let statusBadge = "";
+      let isGenerating =
+        localStorage.getItem("generating_" + topic.id) === "true";
 
-      // NOTE: We assume your backend _enrich_topics function adds a 'has_condensed_notes' boolean
       if (topic.has_condensed_notes) {
+        // Safety check: if the backend is done but localStorage is stuck, clear it
+        if (isGenerating) localStorage.removeItem("generating_" + topic.id);
+
         statusBadge = `
                 <div class="flex items-center gap-xs text-tertiary">
                   <span class="material-symbols-outlined text-[18px]">check_circle</span>
                   <span class="font-label-caps text-label-caps">AI Notes Ready</span>
                 </div>`;
+      } else if (isGenerating) {
+        // The topic is currently processing in the background
+        statusBadge = `
+                <div class="flex items-center gap-xs text-on-surface-variant">
+                  <span class="material-symbols-outlined text-[18px]">hourglass_empty</span>
+                  <button class="text-primary font-label-caps text-label-caps opacity-50 cursor-not-allowed" disabled>Generating...</button>
+                </div>`;
+
+        // If the user just refreshed the page, the button stays locked,
+        // but we must restart the JavaScript background checking loop!
+        startPolling(activeCourseId, topic.id);
       } else {
+        // Default: Render the clickable button
         statusBadge = `
                 <div class="flex items-center gap-xs text-on-surface-variant">
                   <span class="material-symbols-outlined text-[18px]">radio_button_unchecked</span>
@@ -284,17 +303,52 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // =========================================================================
+  // BACKGROUND POLLING
+  // =========================================================================
+  function startPolling(courseId, topicId) {
+    // If we are already polling this topic, do not start a second loop
+    if (activePolls[topicId]) return;
+
+    activePolls[topicId] = setInterval(async () => {
+      try {
+        const response = await fetch(`/library/courses/${courseId}/topics`);
+        if (response.ok) {
+          const data = await response.json();
+
+          // Find the specific topic we are polling for
+          const topic = data.topics.find((t) => t.id === topicId);
+
+          if (topic && topic.has_condensed_notes) {
+            // Task finished! Stop the loop and clear persistent storage
+            clearInterval(activePolls[topicId]);
+            delete activePolls[topicId];
+            localStorage.removeItem("generating_" + topicId);
+
+            // Refresh the UI ONLY if the user is still looking at this course
+            if (activeCourseId === courseId) {
+              document.querySelector(`[data-course-id="${courseId}"]`).click();
+            }
+          }
+        }
+      } catch (e) {
+        console.error("Polling network error. Will retry in 30s.", e);
+      }
+    }, 30000); // 30,000 milliseconds = 30 seconds
+  }
+  // =========================================================================
   // AI NOTES GENERATION
   // =========================================================================
   async function generateCondensedNotes(courseId, topicId, buttonElement) {
-    // 1. Immediately disable the button and update the UI to indicate work is happening
+    // 1. Instantly update UI
     buttonElement.disabled = true;
     buttonElement.innerText = "Generating...";
     buttonElement.classList.remove("hover:underline");
     buttonElement.classList.add("opacity-50", "cursor-not-allowed");
 
+    // 2. Lock it into the browser's persistent memory
+    localStorage.setItem("generating_" + topicId, "true");
+
     try {
-      // Because of HttpOnly cookies, no Authorization header is needed!
       const response = await fetch(
         `/library/courses/${courseId}/topics/${topicId}/generate-notes`,
         {
@@ -303,22 +357,27 @@ document.addEventListener("DOMContentLoaded", () => {
       );
 
       if (response.ok) {
-        // Task is done. Trigger a UI refresh of the topics list to show the new "AI Notes Ready" badge
+        // Success: Start polling the database and refresh the UI to apply the lock
+        startPolling(courseId, topicId);
         document.querySelector(`[data-course-id="${courseId}"]`).click();
       } else {
+        // Failed: Unlock persistent memory
+        localStorage.removeItem("generating_" + topicId);
+
         const data = await response.json();
         console.error("Failed:", data.detail);
         alert("Generation failed: " + data.detail);
 
-        // Re-enable the button if it explicitly failed
         buttonElement.disabled = false;
         buttonElement.innerText = "Generate Notes";
         buttonElement.classList.add("hover:underline");
         buttonElement.classList.remove("opacity-50", "cursor-not-allowed");
       }
     } catch (error) {
+      // Failed: Unlock persistent memory
+      localStorage.removeItem("generating_" + topicId);
       console.error("Network error:", error);
-      // Re-enable the button on network drop so the user can safely trigger our idempotent retry
+
       buttonElement.disabled = false;
       buttonElement.innerText = "Generate Notes";
       buttonElement.classList.add("hover:underline");
