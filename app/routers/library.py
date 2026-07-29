@@ -34,6 +34,7 @@ from datetime import datetime, timezone
 from typing import List
 
 import pypdf
+from fastapi import BackgroundTasks
 from fastapi import (
     APIRouter,
     Depends,
@@ -674,6 +675,7 @@ def delete_topic(
 async def generate_topic_notes(
     course_id: UUID,
     topic_id: UUID,
+    background_tasks: BackgroundTasks,
     current_user: dict = Depends(get_current_user),
     llm=Depends(get_llm),
 ):
@@ -757,8 +759,9 @@ async def generate_topic_notes(
         )
 
     try:
-        # 5. Execute the generation chain
-        run_notes_chain(
+        # 5. Execute the generation chain in the BACKGROUND
+        background_tasks.add_task(
+            run_notes_chain,
             student_id=user_id,
             topic_map=topic_map,
             current_topic=topic_title,
@@ -771,15 +774,16 @@ async def generate_topic_notes(
             store=store,
         )
     except Exception as exc:
-        logger.error(f"Notes chain failed for topic {topic_id}: {exc}")
+        logger.error(f"Failed to queue notes chain for topic {topic_id}: {exc}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to generate condensed notes.",
+            detail="Failed to queue notes generation.",
         )
 
+    # This returns instantly, leaving the task running safely in the background!
     return SuccessResponse(
         success=True,
-        message=f"Personalized notes generated successfully for {topic_title}.",
+        message=f"Generation started for {topic_title}. This may take a few minutes.",
     )
 
 
@@ -790,6 +794,7 @@ async def generate_topic_notes(
 async def regenerate_topic_notes(
     course_id: UUID,
     topic_id: UUID,
+    background_tasks: BackgroundTasks,
     current_user: dict = Depends(get_current_user),
     llm=Depends(get_llm),
 ):
@@ -866,23 +871,24 @@ async def regenerate_topic_notes(
         )
 
         # This will create a NEW record in the DB because run_notes_chain inserts a new note
-        run_notes_chain(
+        background_tasks.add_task(
+            run_notes_chain,
             student_id=user_id,
             topic_map=topic_map,
             current_topic=topic_title,
             weak_topics=profile.get("weak_topics", []),
             strong_topics=profile.get("strong_topics", []),
             course=course["name"],
-            learning_pace=current_pace,
+            learning_pace=profile.get("learning_pace"),
             llm=llm,
             embedder=embedder,
             store=store,
         )
     except Exception as exc:
-        logger.error(f"Regeneration failed: {exc}")
+        logger.error(f"Failed to queue notes chain for topic {topic_id}: {exc}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to regenerate notes.",
+            detail="Failed to queue notes generation.",
         )
 
     # 4. Atomic Switch
@@ -896,7 +902,7 @@ async def regenerate_topic_notes(
 
     return SuccessResponse(
         success=True,
-        message=f"Notes successfully regenerated for a {current_pace} learning pace.",
+        message=f"Notes regenerating for a {current_pace} learning pace. This may take a few minutes.",
         data={"message": "Old note archived."},
     )
 

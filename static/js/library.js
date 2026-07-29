@@ -233,7 +233,7 @@ document.addEventListener("DOMContentLoaded", () => {
     filteredTopics.forEach((topic) => {
       const card = document.createElement("div");
       card.className =
-        "flex items-center justify-between p-md bg-surface-container-lowest border border-outline-variant rounded-xl hover:shadow-sm transition-shadow group cursor-pointer";
+        "flex items-center justify-between p-md bg-surface-container-lowest border border-outline-variant rounded-xl hover:shadow-sm transition-shadow group";
 
       let statusBadge = "";
 
