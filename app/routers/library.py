@@ -226,6 +226,25 @@ def list_courses(request: Request, current_user: dict = Depends(get_current_user
         )
         courses = resp.data or []
 
+        # Get topic counts for all these courses in a single query
+        course_ids = [c["id"] for c in courses]
+        topic_counts = {}
+
+        if course_ids:
+            topics_resp = (
+                supabase.table("topics")
+                .select("course_id")
+                .in_("course_id", course_ids)
+                .execute()
+            )
+            for row in topics_resp.data or []:
+                cid = row["course_id"]
+                topic_counts[cid] = topic_counts.get(cid, 0) + 1
+
+        # Attach topic_count to each course dict
+        for course in courses:
+            course["topic_count"] = topic_counts.get(course["id"], 0)
+
         profile_resp = (
             supabase.table("learner_profiles")
             .select("tokens_remaining")
@@ -233,7 +252,6 @@ def list_courses(request: Request, current_user: dict = Depends(get_current_user
             .execute()
         )
 
-        # Safely extract the token count, defaulting to 0 if missing
         tokens = 0
         if profile_resp.data:
             tokens = profile_resp.data[0].get("tokens_remaining", 0)
@@ -244,7 +262,6 @@ def list_courses(request: Request, current_user: dict = Depends(get_current_user
             detail="Unable to retrieve courses at this time.",
         )
 
-    # 3. Return the Jinja2 Template Response (New Logic)
     return templates.TemplateResponse(
         request,
         "library.html",

@@ -256,13 +256,35 @@ document.addEventListener("DOMContentLoaded", () => {
   // --- 6. Hook into your existing course click handler ---
   courseButtons.forEach((btn) => {
     btn.addEventListener("click", async (e) => {
-      // 1. UI Updates: Highlight selected course
+      // 1. UI Updates: reset all buttons to unselected state
       courseButtons.forEach((b) => {
         b.classList.remove("bg-primary-fixed", "border-primary-fixed-dim");
         b.querySelector(".chevron-icon").classList.add("hidden");
+        b.querySelector(".chevron-icon").classList.remove("text-primary");
+
+        const title = b.querySelector(".course-title");
+        title.classList.remove("font-semibold");
+
+        const count = b.querySelector(".course-topic-count");
+        if (count) count.classList.remove("text-primary");
+        if (count) count.classList.add("text-on-surface-variant");
       });
+
+      // Apply selected state to the clicked button
       btn.classList.add("bg-primary-fixed", "border-primary-fixed-dim");
-      btn.querySelector(".chevron-icon").classList.remove("hidden");
+
+      const chevron = btn.querySelector(".chevron-icon");
+      chevron.classList.remove("hidden");
+      chevron.classList.add("text-primary");
+
+      const title = btn.querySelector(".course-title");
+      title.classList.add("font-semibold");
+
+      const count = btn.querySelector(".course-topic-count");
+      if (count) {
+        count.classList.remove("text-on-surface-variant");
+        count.classList.add("text-primary");
+      }
 
       // 2. Extract Data
       activeCourseId = btn.getAttribute("data-course-id");

@@ -546,10 +546,15 @@
             >
               <div class="flex-grow min-w-0 pr-2">
                 <h3
-                  class="font-body-md text-body-md text-on-background truncate"
+                  class="course-title font-body-md text-body-md text-on-background truncate"
                 >
                   {{ course.name }}
                 </h3>
+                <span
+                  class="course-topic-count font-body-sm text-body-sm text-on-surface-variant"
+                >
+                  {{ course.topic_count }} Topic{{ 's' if course.topic_count != 1 else '' }}
+                </span>
               </div>
 
               <div class="flex items-center shrink-0 gap-xs">
