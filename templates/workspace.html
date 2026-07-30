@@ -507,6 +507,7 @@
         <!-- Left: Reading Canvas -->
         <section class="flex-1 flex flex-col overflow-hidden">
           <!-- Tab Navigation -->
+          <!-- Tab Navigation -->
           <div
             class="flex justify-between items-center px-md min-h-[56px] border-b border-outline-variant shrink-0 bg-surface"
           >
@@ -520,170 +521,62 @@
               <button
                 id="tab-condensed"
                 class="px-2 pb-4 pt-5 font-body-sm text-body-sm font-bold transition-colors border-b-[3px] border-transparent hover:text-primary text-on-surface-variant"
+                {%
+                if
+                not
+                condensed_pdf.available
+                %}disabled{%
+                endif
+                %}
               >
                 Condensed Note
               </button>
             </div>
           </div>
-          <!-- Content -->
+
+          <!-- Original pdf -->
           <div
             id="content-original"
-            class="flex-1 overflow-y-auto p-lg bg-surface-container-lowest"
+            class="flex-1 overflow-hidden bg-surface-container-lowest"
           >
+            {% if original_pdf.available %}
+            <iframe
+              src="{{ original_pdf.signed_url }}"
+              class="w-full h-full border-none"
+              title="Original document"
+            ></iframe>
+            {% else %}
             <div
-              class="max-w-4xl mx-auto font-body-md text-on-surface leading-relaxed"
+              class="max-w-4xl mx-auto text-center text-on-surface-variant font-body-md mt-lg p-lg"
             >
-              <h2 class="font-h3 text-h3 mb-4">Course Contents:</h2>
-              <p class="mb-6">
-                Introduction; Software Design; Object Modeling using UML;
-                Software Architecture and UI Design; Coding and Maintenance;
-                Project Management; Software Metrics; Process Models; Software
-                Testing; Software Reliability and Quality Management; Computer
-                Aided Software Engineering (CASE); Coding standards and
-                guidelines; Software configuration management.
-              </p>
-              <h2 class="font-h3 text-h3 mb-4">Introduction</h2>
-              <h3 class="text-body-lg font-bold mb-2">The Term Software</h3>
-              <p class="mb-6">
-                Software is a set of instructions used to acquire inputs,
-                process them and produce the results. Software is a logical
-                program written by any programming language. It is also termed
-                as an outcome of different types of activities and processes
-                like planning, designing, analysis, development, testing,
-                operation and maintenance.
-              </p>
-              <h2 class="font-h3 text-h3 mb-4">Software Tree:</h2>
-              <h3 class="text-body-lg font-bold mb-4">
-                Today's software is comprised of:
-              </h3>
-              <ol class="list-decimal list-inside space-y-2 ml-4 mb-6">
-                <li class="font-medium">Source Code</li>
-                <li class="font-medium">Executable</li>
-                <li class="font-medium">Design Documents</li>
-                <li class="font-medium">Operations</li>
-                <li class="font-medium">System Manuals</li>
-              </ol>
+              <p>No original notes are available for this topic yet.</p>
             </div>
+            {% endif %}
           </div>
 
           <!-- Condensed Note Content -->
+          <!-- Condensed PDF -->
           <div
             id="content-condensed"
-            class="hidden flex-1 overflow-y-auto p-lg bg-surface-container-lowest"
+            class="hidden flex-1 overflow-hidden bg-surface-container-lowest"
           >
+            {% if condensed_pdf.available %}
+            <iframe
+              src="{{ condensed_pdf.signed_url }}"
+              class="w-full h-full border-none"
+              title="Condensed note"
+            ></iframe>
+            {% else %}
             <div
-              class="max-w-4xl mx-auto font-body-md text-on-surface leading-relaxed"
+              class="max-w-4xl mx-auto text-center text-on-surface-variant font-body-md mt-lg p-lg"
             >
-              <!-- Header Block -->
-              <div class="mb-lg border-b border-outline-variant pb-md">
-                <span
-                  class="font-label-caps text-label-caps text-primary bg-primary-container/20 px-sm py-xs rounded-full uppercase font-bold"
-                  >Condensed AI Note</span
-                >
-                <h1 class="font-h2 text-h2 text-on-background mt-sm">
-                  Software Engineering Fundamentals - Study Sheet
-                </h1>
-                <p
-                  class="font-body-sm text-body-sm text-on-surface-variant mt-xs"
-                >
-                  Synthesized revision note from Chapter 1 & 2
-                </p>
-              </div>
-
-              <!-- Key Concepts Grid -->
-              <div class="grid grid-cols-1 md:grid-cols-2 gap-sm mb-lg">
-                <div
-                  class="bg-surface-container-low border border-outline-variant rounded-xl p-md"
-                >
-                  <div class="flex items-center gap-xs mb-xs text-primary">
-                    <span class="material-symbols-outlined text-[20px]"
-                      >menu_book</span
-                    >
-                    <h3 class="font-body-md text-body-md font-bold">
-                      Primary Definition
-                    </h3>
-                  </div>
-                  <p class="font-body-sm text-body-sm text-on-surface-variant">
-                    <strong>Software Engineering</strong> is a systematic,
-                    disciplined, quantifiable approach to the development,
-                    operation, and maintenance of software.
-                  </p>
-                </div>
-                <div
-                  class="bg-surface-container-low border border-outline-variant rounded-xl p-md"
-                >
-                  <div class="flex items-center gap-xs mb-xs text-secondary">
-                    <span class="material-symbols-outlined text-[20px]"
-                      >architecture</span
-                    >
-                    <h3 class="font-body-md text-body-md font-bold">
-                      The Core Components
-                    </h3>
-                  </div>
-                  <p class="font-body-sm text-body-sm text-on-surface-variant">
-                    Comprised of <strong>Source Code</strong>,
-                    <strong>Executable Files</strong>,
-                    <strong>Design & Architecture Documents</strong>,
-                    <strong>System Operations</strong>, and
-                    <strong>User Manuals</strong>.
-                  </p>
-                </div>
-              </div>
-
-              <!-- Detailed Notes -->
-              <div class="flex flex-col gap-md mb-lg">
-                <div>
-                  <h3 class="font-h3 text-h3 text-on-surface mb-xs">
-                    Software Processes vs. SDLC Models
-                  </h3>
-                  <p class="font-body-sm text-body-sm text-on-surface-variant">
-                    A software process model is an abstract representation of a
-                    process. Common models include:
-                  </p>
-                  <ul
-                    class="list-disc list-inside mt-sm space-y-xs font-body-sm text-body-sm text-on-surface-variant"
-                  >
-                    <li>
-                      <strong>Waterfall:</strong> Strict sequential phases
-                      (Requirements, Design, Implementation, Testing,
-                      Maintenance). Excellent for stable requirements.
-                    </li>
-                    <li>
-                      <strong>Agile:</strong> Iterative development focusing on
-                      customer collaboration, working software, and rapid
-                      adaptation to change.
-                    </li>
-                    <li>
-                      <strong>Spiral:</strong> Risk-driven model combining
-                      prototyping and waterfall principles.
-                    </li>
-                  </ul>
-                </div>
-
-                <!-- AI Highlight Box -->
-                <div
-                  class="bg-primary-container/10 border-l-4 border-primary rounded-r-xl p-md my-sm"
-                >
-                  <div
-                    class="flex items-center gap-xs text-primary mb-xs font-semibold font-body-md"
-                  >
-                    <span class="material-symbols-outlined text-[18px]"
-                      >auto_awesome</span
-                    >
-                    <span>AI Highlight: Key Exam Takeaway</span>
-                  </div>
-                  <p class="font-body-sm text-body-sm text-on-surface-variant">
-                    Examiners heavily test the transition from traditional
-                    sequential methodologies to iterative Agile methods. Be
-                    prepared to explain how continuous integration reduces
-                    deployment risks.
-                  </p>
-                </div>
-              </div>
+              <p>Condensed notes haven't been generated yet.</p>
             </div>
+            {% endif %}
           </div>
         </section>
 
+        <!--Stopped here-->
         <!-- Right: AI Chat Panel (hidden on mobile/tablet) -->
         <aside
           class="w-[360px] bg-surface-container-low border-l border-outline-variant flex-col overflow-hidden shrink-0 hidden lg:flex"

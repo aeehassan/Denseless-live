@@ -39,8 +39,10 @@ from uuid import UUID
 from datetime import datetime, timezone
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status, Response
+from fastapi import APIRouter, Depends, HTTPException, status, Response, Request
+from fastapi.responses import HTMLResponse
 from postgrest.exceptions import APIError
+from fastapi.templating import Jinja2Templates
 
 from app.database import supabase
 from app.dependencies import get_current_user, get_llm
@@ -64,6 +66,7 @@ from app.agent.rag.chains.qa_chain import run_qa_chain
 
 logger = logging.getLogger(__name__)
 
+templates = Jinja2Templates(directory="templates")
 router = APIRouter(prefix="/workspace", tags=["AI Workspace"])
 
 STORAGE_BUCKET = "notes"
@@ -175,28 +178,20 @@ def _extract_answer(response) -> str:
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# WORKSPACE CONTEXT
+# WORKSPACE CONTEXT (JSON API) — renamed from GET /{topic_id} to avoid
+# colliding with the new SSR page route below.
 # ══════════════════════════════════════════════════════════════════════════════
 
 
-@router.get("/{topic_id}", response_model=WorkspaceContextResponse)
+@router.get("/{topic_id}/context", response_model=WorkspaceContextResponse)
 def get_workspace_context(
     topic_id: UUID,
     current_user: dict = Depends(get_current_user),
 ):
-    """
-    Single call that gives the frontend everything it needs to render the
-    workspace page: token balance, signed PDF URLs for both tabs, and the
-    conversation list for the chat panel.
-    """
     user_id = current_user["user_id"]
-
-    # Assumption: _get_topic_and_course securely verifies ownership
-    # and throws a 404/403 if the topic doesn't exist or isn't active.
     topic, course = _get_topic_and_course(str(topic_id), user_id)
 
     try:
-        # ── Token balance ─────────────────────────────────────────────────────────
         profile_resp = (
             supabase.table("learner_profiles")
             .select("tokens_remaining")
@@ -210,26 +205,24 @@ def get_workspace_context(
             else 0
         )
 
-        # ── PDF tabs ──────────────────────────────────────────────────────────────
-        # We only want active notes (ignoring any that might be mid-regeneration)
         notes_resp = (
             supabase.table("notes")
             .select("type, storage_path")
             .eq("topic_id", str(topic_id))
             .eq("user_id", user_id)
+            .eq(
+                "status", "active"
+            )  # 🛡️ FIXED: was missing, now matches /study's guardrail
             .execute()
         )
         notes_by_type = {row["type"]: row for row in (notes_resp.data or [])}
 
-        # ── Conversations (ACID FIX: Filter by active status) ─────────────────────
         convos_resp = (
             supabase.table("chats")
             .select("id, name, stm_turn_count, created_at, updated_at")
             .eq("topic_id", str(topic_id))
             .eq("user_id", user_id)
-            .eq(
-                "status", "active"
-            )  # 🛡️ GUARDRAIL ENFORCED: Never return pending/failed entities
+            .eq("status", "active")
             .order("created_at", desc=False)
             .execute()
         )
@@ -247,7 +240,6 @@ def get_workspace_context(
 
     except Exception as e:
         logger.error(f"Error fetching workspace data for user {user_id}: {e}")
-        # 🛡️ GUARDRAIL ENFORCEMENT: Graceful degradation on network drop
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Unable to load workspace data due to a database connection issue. Please try again.",
@@ -269,8 +261,6 @@ def get_workspace_context(
         else None,
     )
 
-    # ── Ensure student_topics row exists ───
-    # 🛡️ GUARDRAIL ENFORCEMENT: Non-blocking side-effects
     try:
         supabase.table("student_topics").upsert(
             {
@@ -281,7 +271,6 @@ def get_workspace_context(
             on_conflict="user_id,topic_id",
         ).execute()
     except Exception as exc:
-        # If this fails, we DO NOT crash the GET request. We log it and let the user access their workspace.
         logger.warning(
             f"Background state update failed for student_topics (User: {user_id}, Topic: {topic_id}): {exc}"
         )
@@ -295,6 +284,77 @@ def get_workspace_context(
         original_pdf=original_pdf,
         condensed_pdf=condensed_pdf,
         conversations=conversations,
+    )
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# WORKSPACE PAGE (SSR) — this is the actual /workspace/{topic_id} target that
+# /study's workspace_url redirects the browser to.
+# ══════════════════════════════════════════════════════════════════════════════
+def _load_study_tabs_data(topic_id: UUID, user_id: str) -> dict:
+    """
+    Fetches only what the tab/PDF view needs: topic/course + active notes.
+    Deliberately excludes chats/tokens — chat wiring comes in a later step.
+    """
+    topic, course = _get_topic_and_course(str(topic_id), user_id)
+
+    try:
+        notes_resp = (
+            supabase.table("notes")
+            .select("type, storage_path")
+            .eq("topic_id", str(topic_id))
+            .eq("user_id", user_id)
+            .eq("status", "active")
+            .execute()
+        )
+    except Exception as e:
+        logger.error(f"Error fetching notes for workspace page (topic {topic_id}): {e}")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to load workspace data due to a database connection issue.",
+        )
+
+    notes_by_type = {row["type"]: row for row in (notes_resp.data or [])}
+    original_note = notes_by_type.get("original")
+    condensed_note = notes_by_type.get("condensed")
+
+    return {
+        "topic_title": topic["title"],
+        "course_name": course["name"],
+        "original_pdf": PDFTab(
+            available=original_note is not None,
+            signed_url=_make_signed_url(original_note["storage_path"])
+            if original_note
+            else None,
+        ),
+        "condensed_pdf": PDFTab(
+            available=condensed_note is not None,
+            signed_url=_make_signed_url(condensed_note["storage_path"])
+            if condensed_note
+            else None,
+        ),
+    }
+
+
+@router.get("/{topic_id}", response_class=HTMLResponse)
+def workspace_page(
+    request: Request,
+    topic_id: UUID,
+    current_user: dict = Depends(get_current_user),
+):
+    user_id = current_user["user_id"]
+    data = _load_study_tabs_data(topic_id, user_id)
+
+    return templates.TemplateResponse(
+        request,
+        "/workspace.html",
+        {
+            "topic_id": topic_id,
+            "topic_title": data["topic_title"],
+            "course_name": data["course_name"],
+            "original_pdf": data["original_pdf"],
+            "condensed_pdf": data["condensed_pdf"],
+        },
     )
 
 
@@ -638,8 +698,8 @@ def delete_conversation(
 def send_message(
     topic_id: UUID,
     chat_id: UUID,
-    body: SendMessageRequest, # 🛡️ GUARDRAIL: Must now contain `message_id: UUID`
-    response: Response,       # 🛡️ Injected to switch status to 200 OK on retry
+    body: SendMessageRequest,  # 🛡️ GUARDRAIL: Must now contain `message_id: UUID`
+    response: Response,  # 🛡️ Injected to switch status to 200 OK on retry
     current_user: dict = Depends(get_current_user),
 ):
     user_id = current_user["user_id"]
@@ -654,16 +714,16 @@ def send_message(
     for i, msg in enumerate(messages):
         if msg.get("id") == msg_id_str:
             logger.info(f"Idempotent retry caught for message {msg_id_str}.")
-            
+
             # Check if the AI has already replied to this specific message
-            if i + 1 < len(messages) and messages[i+1].get("role") == "ai":
+            if i + 1 < len(messages) and messages[i + 1].get("role") == "ai":
                 response.status_code = status.HTTP_200_OK
                 return SendMessageResponse(
                     chat_id=chat_id,
-                    answer=messages[i+1].get("content", ""),
+                    answer=messages[i + 1].get("content", ""),
                 )
             else:
-                # Edge case: The previous LLM request is still generating, 
+                # Edge case: The previous LLM request is still generating,
                 # or it previously failed but the rollback failed too.
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
@@ -699,12 +759,14 @@ def send_message(
 
     # ── 3. Append human message ───────────────────────────────────────────────
     now = datetime.now(timezone.utc).isoformat()
-    messages.append({
-        "id": msg_id_str, # 🛡️ GUARDRAIL ENFORCED: Storing the client ID
-        "role": "human", 
-        "content": body.message, 
-        "timestamp": now
-    })
+    messages.append(
+        {
+            "id": msg_id_str,  # 🛡️ GUARDRAIL ENFORCED: Storing the client ID
+            "role": "human",
+            "content": body.message,
+            "timestamp": now,
+        }
+    )
 
     try:
         supabase.table("chats").update(
@@ -741,7 +803,7 @@ def send_message(
     except Exception as exc:
         # ── 5. Protected Rollback on chain failure ────────────────────────────
         logger.error("run_qa_chain failed — user %s chat %s: %s", user_id, chat_id, exc)
-        messages.pop() # Remove the human message
+        messages.pop()  # Remove the human message
 
         try:
             supabase.table("chats").update(
@@ -751,14 +813,14 @@ def send_message(
                 }
             ).eq("id", str(chat_id)).execute()
         except Exception as rollback_exc:
-            # If this logs, we have an orphaned human message, but because of 
+            # If this logs, we have an orphaned human message, but because of
             # our Idempotency Check in Step 1, it's actually completely harmless!
             logger.critical(
                 f"Failed to rollback orphaned human message in chat {chat_id}: {rollback_exc}"
             )
 
         raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, # Changed from 500 to 503
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,  # Changed from 500 to 503
             detail="The AI encountered an error generating a response. Please try again.",
         )
 

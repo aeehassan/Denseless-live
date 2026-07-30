@@ -1074,7 +1074,7 @@ def _reingest_pdf(
         # If we reach this line, the new PDF and new chunks are 100% safe.
         # We swap the pointers and activate the note. Old data is now officially orphaned.
         supabase.table("notes").update(
-            {"storage_path": storage_key, "status": "active", "updated_at": "now()"}
+            {"storage_path": storage_key, "learning_pace": learning_pace, "status": "active", "updated_at": "now()"}
         ).eq("id", note_id).execute()
 
         print(
