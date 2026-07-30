@@ -534,15 +534,17 @@
             </div>
           </div>
 
-          <!-- Original pdf -->
+          <!-- Original PDF -->
           <div
             id="content-original"
-            class="flex-1 overflow-hidden bg-surface-container-lowest"
+            class="flex-1 overflow-hidden bg-surface-container-lowest p-md"
           >
             {% if original_pdf.available %}
             <iframe
-              src="{{ original_pdf.signed_url }}"
-              class="w-full h-full border-none"
+              src="{{ original_pdf.signed_url }}#toolbar=0"
+              class="w-full h-full border-none rounded-lg"
+              style="overflow: hidden"
+              scrolling="no"
               title="Original document"
             ></iframe>
             {% else %}
@@ -554,16 +556,17 @@
             {% endif %}
           </div>
 
-          <!-- Condensed Note Content -->
           <!-- Condensed PDF -->
           <div
             id="content-condensed"
-            class="hidden flex-1 overflow-hidden bg-surface-container-lowest"
+            class="hidden flex-1 overflow-hidden bg-surface-container-lowest p-md"
           >
             {% if condensed_pdf.available %}
             <iframe
-              src="{{ condensed_pdf.signed_url }}"
-              class="w-full h-full border-none"
+              src="{{ condensed_pdf.signed_url }}#toolbar=0"
+              class="w-full h-full border-none rounded-lg"
+              style="overflow: hidden"
+              scrolling="no"
               title="Condensed note"
             ></iframe>
             {% else %}
