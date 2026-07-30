@@ -415,6 +415,21 @@ document.addEventListener("DOMContentLoaded", () => {
             window.location.href = `/library/courses/${activeCourseId}/topics/${topic.id}/study`;
           });
         }
+      } else {
+        // THIS IS WHERE IT IS CHECKED AND CALLED:
+        // If notes aren't ready, bind the first-time generation button
+        const genBtn = card.querySelector(".generate-btn");
+
+        if (genBtn) {
+          genBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+
+            // DEBUGGING TEST: Add this console log!
+            console.log("Generate button clicked for topic:", topic.id);
+
+            generateCondensedNotes(activeCourseId, topic.id, genBtn);
+          });
+        }
       }
 
       // 2. Dropdown Menu Toggle
