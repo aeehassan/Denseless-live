@@ -264,9 +264,7 @@ def _load_chat(student_id: str, chat_id: str) -> dict:
         )
 
         if not result.data:
-            raise ValueError(
-                f"Chat '{chat_id}' not found for student '{student_id}'."
-            )
+            raise ValueError(f"Chat '{chat_id}' not found for student '{student_id}'.")
 
         data = result.data
         messages = data.get("messages") or []
@@ -278,8 +276,8 @@ def _load_chat(student_id: str, chat_id: str) -> dict:
             f"{len(messages)} message(s), {stm_turn_count} turns summarised."
         )
         return {
-            "messages":      messages,
-            "stm_summary":   stm_summary,
+            "messages": messages,
+            "stm_summary": stm_summary,
             "stm_turn_count": stm_turn_count,
         }
 
@@ -287,8 +285,7 @@ def _load_chat(student_id: str, chat_id: str) -> dict:
         raise
     except Exception as e:
         raise RuntimeError(
-            f"Failed to load chat '{chat_id}' for student '{student_id}'. "
-            f"Error: {e}"
+            f"Failed to load chat '{chat_id}' for student '{student_id}'. Error: {e}"
         ) from e
 
 
@@ -316,10 +313,10 @@ def _save_chat(
     try:
         supabase.table("chats").update(
             {
-                "messages":       messages,
-                "stm_summary":    updated_summary,
+                "messages": messages,
+                "stm_summary": updated_summary,
                 "stm_turn_count": updated_turn_count,
-                "updated_at":     datetime.utcnow().isoformat(),
+                "updated_at": datetime.utcnow().isoformat(),
             }
         ).eq("id", chat_id).execute()
 
@@ -329,9 +326,7 @@ def _save_chat(
         )
 
     except Exception as e:
-        raise RuntimeError(
-            f"Failed to save chat '{chat_id}'. Error: {e}"
-        ) from e
+        raise RuntimeError(f"Failed to save chat '{chat_id}'. Error: {e}") from e
 
 
 def _extract_last_human_message(messages: list) -> Optional[str]:
@@ -356,6 +351,26 @@ def _extract_last_human_message(messages: list) -> Optional[str]:
         if msg.get("role") == "human":
             return msg.get("content", "").strip()
     return None
+
+
+def _is_transient_connection_error(e: Exception) -> bool:
+    """
+    Detects dropped/reset connections to the LLM provider (e.g. Vertex/Gemini
+    endpoint closing a socket mid-request) — distinct from rate-limit errors,
+    which are handled separately via _classify_rate_error.
+    """
+    error_text = str(e)
+    transient_markers = (
+        "ConnectError",
+        "UNEXPECTED_EOF_WHILE_READING",
+        "Connection reset",
+        "RemoteProtocolError",
+        "ReadTimeout",
+        "ConnectTimeout",
+    )
+    return type(e).__name__ in transient_markers or any(
+        marker in error_text for marker in transient_markers
+    )
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -471,11 +486,7 @@ def _query_ltm(student_id: str, question: str) -> str:
             .execute()
         )
 
-        memories = [
-            row["value"]
-            for row in (result.data or [])
-            if row.get("value")
-        ]
+        memories = [row["value"] for row in (result.data or []) if row.get("value")]
 
         if not memories:
             print(f"[qa_chain] LTM: store is empty for student '{student_id}'.")
@@ -484,7 +495,8 @@ def _query_ltm(student_id: str, question: str) -> str:
         # Basic relevance filter — check if any question keywords appear in memory content
         question_words = set(question.lower().split())
         relevant = [
-            mem for mem in memories
+            mem
+            for mem in memories
             if any(word in mem.lower() for word in question_words if len(word) > 3)
         ]
 
@@ -570,7 +582,7 @@ def _update_ltm(
                 supabase.table("ltm_memories").insert(
                     {
                         "user_id": student_id,
-                        "value":   content.strip(),
+                        "value": content.strip(),
                     }
                 ).execute()
                 new_count += 1
@@ -805,6 +817,29 @@ def _call_qa_llm(
                     time.sleep(backoff)
                     rpm_attempt += 1
                     break  # restart outer loop
+
+                # NEW: transient connection drop — retry a few times with a
+                # short fixed backoff before giving up. This is what was
+                # missing: previously any ConnectError/SSL EOF raised
+                # immediately with zero retries.
+                if _is_transient_connection_error(e):
+                    if rpm_attempt >= _MAX_RATE_LIMIT_RETRIES:
+                        raise RuntimeError(
+                            f"Connection to LLM provider kept failing after "
+                            f"{_MAX_RATE_LIMIT_RETRIES} retries. "
+                            f"Error type: {type(e).__name__}. Error: {e}"
+                        ) from e
+                    backoff = 2  # short fixed delay — this is a dropped
+                    # socket, not a quota limit, so no need
+                    # for the longer RPM backoff ladder
+                    print(
+                        f"[qa_chain] Transient connection error "
+                        f"({type(e).__name__}). Retrying in {backoff}s "
+                        f"(attempt {rpm_attempt + 1})."
+                    )
+                    time.sleep(backoff)
+                    rpm_attempt += 1
+                    break
 
                 raise RuntimeError(
                     f"Unexpected error during QA LLM call. "
@@ -1064,11 +1099,11 @@ def run_qa_chain(
 
     return _SyntheticResponse(
         content={
-            "answer":       answer,
+            "answer": answer,
             "source_pages": source_pages,
-            "chat_id":      chat_id,
-            "grounded":     grounded,
-            "ltm_usage":    ltm_usage,  # router deducts this separately from token budget
+            "chat_id": chat_id,
+            "grounded": grounded,
+            "ltm_usage": ltm_usage,  # router deducts this separately from token budget
         },
         usage_metadata=accumulated_usage,
     )

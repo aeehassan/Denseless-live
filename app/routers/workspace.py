@@ -160,21 +160,19 @@ def _make_signed_url(storage_path: str) -> Optional[str]:
         )
         return None
 
-
-def _extract_answer(response) -> str:
+def _extract_answer(ai_response) -> str:
     """
-    Pull the plain-text answer out of whatever LangChain returns.
-    Handles AIMessage, string, or dict (retrieval chain output).
+    run_qa_chain can return:
+      - a plain dict (older/alternate path), or
+      - a _SyntheticResponse object, whose actual answer text lives at
+        `.content["answer"]` (see app.agent.rag.chains.qa_chain._SyntheticResponse).
+    Normalize both to a plain string for the API response.
     """
-    if isinstance(response, str):
-        return response
-    if hasattr(response, "content"):
-        return str(response.content)
-    if isinstance(response, dict):
-        for key in ("answer", "output", "content", "result"):
-            if key in response:
-                return str(response[key])
-    return str(response)
+    if isinstance(ai_response, dict):
+        return ai_response.get("answer", "")
+    if hasattr(ai_response, "content") and isinstance(ai_response.content, dict):
+        return ai_response.content.get("answer", "")
+    return str(ai_response)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
