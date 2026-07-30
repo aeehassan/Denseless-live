@@ -618,13 +618,10 @@
                 Recent Conversations
               </h3>
             </div>
-
-            <!-- Populated by renderWorkspace() -->
             <div
               id="chat-list-container"
               class="flex-1 overflow-y-auto px-sm pb-sm flex flex-col gap-sm"
             ></div>
-
             <div
               class="p-sm border-t border-outline-variant bg-surface shrink-0"
             >
@@ -666,8 +663,9 @@
               <label
                 for="new-chat-topic-input"
                 class="font-body-sm font-semibold text-on-surface"
-                >Chat Name</label
               >
+                Chat Name
+              </label>
               <input
                 id="new-chat-topic-input"
                 type="text"
@@ -710,11 +708,14 @@
             ></span>
           </div>
 
+          <!-- CHANGED: added overflow-x-hidden + min-h-0 so long content scrolls
+       vertically inside this panel instead of stretching the page -->
           <div
             id="chat-messages-container"
-            class="hidden flex-1 overflow-y-auto p-md flex-col gap-md bg-surface-container-low"
+            class="hidden flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-md flex-col gap-md bg-surface-container-low"
           ></div>
 
+          <!-- CHANGED: added kebab menu (source toggle) beside the send button -->
           <form
             id="desktop-ai-assistant-form"
             class="hidden p-sm border-t border-outline-variant bg-surface shrink-0"
@@ -725,14 +726,54 @@
               >
                 <input
                   id="desktop-ai-assistant-input"
-                  class="flex-1 bg-transparent border-none outline-none font-body-sm px-sm py-xs text-on-surface placeholder:text-on-surface-variant"
+                  class="flex-1 min-w-0 bg-transparent border-none outline-none font-body-sm px-sm py-xs text-on-surface placeholder:text-on-surface-variant"
                   placeholder="Ask a question based on the document"
                   type="text"
                 />
+
+                <!-- Kebab / source-toggle menu -->
+                <div class="relative shrink-0">
+                  <button
+                    type="button"
+                    class="source-toggle-btn text-on-surface-variant p-xs rounded-lg hover:bg-surface-container-high transition-colors"
+                    aria-label="Chat options"
+                    aria-haspopup="true"
+                  >
+                    <span class="material-symbols-outlined text-[20px]"
+                      >more_vert</span
+                    >
+                  </button>
+
+                  <div
+                    class="source-toggle-menu hidden absolute bottom-full right-0 mb-2 w-56 bg-surface border border-outline-variant rounded-lg shadow-lg z-10 overflow-hidden"
+                  >
+                    <button
+                      type="button"
+                      class="source-toggle-option w-full flex items-center justify-between gap-sm px-sm py-sm hover:bg-surface-container transition-colors text-left"
+                      role="switch"
+                      aria-checked="false"
+                    >
+                      <span
+                        class="source-toggle-label font-body-sm text-body-sm text-on-surface"
+                      >
+                        Source: Original
+                      </span>
+                      <span
+                        class="source-toggle-switch relative inline-flex h-5 w-9 items-center rounded-full bg-outline-variant transition-colors shrink-0"
+                      >
+                        <span
+                          class="source-toggle-knob inline-block h-4 w-4 rounded-full bg-surface shadow transform transition-transform"
+                          style="transform: translateX(2px)"
+                        ></span>
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
                 <button
                   type="submit"
                   aria-label="Send question"
-                  class="bg-primary text-on-primary p-xs rounded-lg hover:opacity-90 transition-opacity"
+                  class="bg-primary text-on-primary p-xs rounded-lg hover:opacity-90 transition-opacity shrink-0"
                 >
                   <span class="material-symbols-outlined text-[20px]"
                     >send</span
@@ -749,7 +790,7 @@
         </aside>
       </div>
 
-      <!-- Mobile FAB for AI Assistant -->
+      <!-- Mobile FAB for AI Assistant (unchanged) -->
       <button
         id="mobile-ai-assistant-btn"
         aria-controls="mobile-ai-assistant-modal"
@@ -767,14 +808,15 @@
     <!-- Mobile AI Assistant Modal -->
     <div
       id="mobile-ai-assistant-modal"
-      class="lg:hidden fixed inset-0 z-[100] hidden items-end bg-black/50 backdrop-blur-sm"
+      class="lg:hidden fixed inset-0 z-[100] hidden flex-col bg-black/50 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-labelledby="mobile-ai-assistant-title"
     >
       <div
-        class="w-full max-h-[85dvh] rounded-t-xl bg-surface-container-lowest shadow-xl flex flex-col overflow-hidden"
+        class="w-full h-full bg-surface-container-lowest shadow-xl flex flex-col overflow-hidden"
       >
+        <!-- Main header (always visible) -->
         <div
           class="flex items-center justify-between px-md py-sm border-b border-outline-variant shrink-0"
         >
@@ -789,39 +831,124 @@
               AI Academic Assistant
             </h2>
           </div>
-          <button
-            id="close-mobile-ai-assistant-btn"
-            type="button"
-            aria-label="Close AI assistant"
-            class="p-1 rounded-full text-on-surface-variant hover:bg-surface-container transition-colors"
-          >
-            <span class="material-symbols-outlined">close</span>
-          </button>
+          <div class="flex items-center gap-xs">
+            <button
+              id="mobile-new-chat-btn"
+              type="button"
+              class="text-primary p-xs rounded-lg hover:bg-primary-fixed transition-colors"
+              aria-label="Create new chat"
+            >
+              <span class="material-symbols-outlined">add_comment</span>
+            </button>
+            <button
+              id="close-mobile-ai-assistant-btn"
+              type="button"
+              aria-label="Close AI assistant"
+              class="p-1 rounded-full text-on-surface-variant hover:bg-surface-container transition-colors"
+            >
+              <span class="material-symbols-outlined">close</span>
+            </button>
+          </div>
         </div>
-        <div class="p-xs border-b border-outline-variant bg-surface">
+
+        <!-- Sub-header shown only in CHAT view (back button + title) -->
+        <div
+          id="mobile-chat-view-header"
+          class="hidden items-center gap-xs px-md py-xs border-b border-outline-variant bg-surface shrink-0"
+        >
           <button
-            id="mobile-new-chat-btn"
+            id="mobile-back-to-history-btn"
             type="button"
-            class="w-full py-xs rounded-lg text-primary font-label-caps text-label-caps hover:bg-primary-fixed transition-colors"
+            aria-label="Back to conversations"
+            class="p-xs -ml-1 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors"
           >
-            + New Chat
+            <span class="material-symbols-outlined text-[20px]"
+              >arrow_back</span
+            >
           </button>
+          <span
+            id="mobile-chat-view-active-title"
+            class="font-body-sm text-body-sm font-semibold text-on-surface truncate"
+          ></span>
+        </div>
+
+        <!-- ===================== VIEW 1: HISTORY ===================== -->
+        <div
+          id="mobile-chat-history-view"
+          class="flex-1 flex flex-col overflow-hidden"
+        >
+          <div class="px-md pt-sm pb-xs shrink-0">
+            <h3
+              class="font-label-caps text-label-caps text-on-surface-variant font-semibold"
+            >
+              Recent Conversations
+            </h3>
+          </div>
           <div
             id="mobile-chat-list-container"
-            class="max-h-24 overflow-y-auto"
+            class="flex-1 overflow-y-auto px-sm pb-sm flex flex-col gap-sm"
           ></div>
+          <div class="p-sm border-t border-outline-variant bg-surface shrink-0">
+            <button
+              id="mobile-new-chat-btn-secondary"
+              type="button"
+              class="w-full bg-primary text-on-primary py-sm rounded-lg hover:opacity-90 transition-opacity font-semibold flex items-center justify-center gap-xs"
+            >
+              <span class="material-symbols-outlined text-[18px]"
+                >add_comment</span
+              >
+              New Chat
+            </button>
+          </div>
         </div>
+
+        <!-- ===================== VIEW 2: NEW CHAT SETUP ===================== -->
+        <div
+          id="mobile-new-chat-setup-container"
+          class="hidden flex-1 flex-col gap-md p-md overflow-y-auto bg-surface-container-low"
+        >
+          <div class="flex flex-col gap-xs">
+            <label
+              for="mobile-new-chat-topic-input"
+              class="font-body-sm font-semibold text-on-surface"
+            >
+              Chat Name
+            </label>
+            <input
+              id="mobile-new-chat-topic-input"
+              type="text"
+              class="w-full bg-surface border border-outline-variant rounded-lg font-body-sm px-sm py-sm text-on-surface placeholder:text-on-surface-variant"
+              placeholder="e.g., Structural Plasticity Deep Dive"
+            />
+            <p class="font-body-xs text-body-xs text-on-surface-variant">
+              Give your chat a name to keep your workspace organized.
+            </p>
+          </div>
+
+          <button
+            id="mobile-start-convo-btn"
+            type="button"
+            class="mt-auto w-full bg-primary text-on-primary py-sm rounded-lg hover:opacity-90 transition-opacity font-semibold flex items-center justify-center gap-xs"
+          >
+            <span class="material-symbols-outlined text-[18px]">send</span>
+            Start Chatting
+          </button>
+        </div>
+
+        <!-- ===================== VIEW 3: CHAT messages ===================== -->
         <div
           id="mobile-chat-messages-container"
-          class="flex-1 overflow-y-auto p-md bg-surface-container-low"
+          class="hidden flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-md flex-col gap-md bg-surface-container-low"
         ></div>
+
+        <!-- CHAT input form -->
         <form
           id="mobile-ai-assistant-form"
-          class="p-sm border-t border-outline-variant bg-surface shrink-0"
+          class="hidden p-sm border-t border-outline-variant bg-surface shrink-0"
         >
-          <label for="mobile-ai-assistant-input" class="sr-only"
-            >Ask a question based on the document</label
-          >
+          <label for="mobile-ai-assistant-input" class="sr-only">
+            Ask a question based on the document
+          </label>
           <div
             class="flex items-center gap-xs bg-surface-container rounded-lg border border-outline-variant p-1"
           >
@@ -831,10 +958,50 @@
               placeholder="Ask a question based on the document"
               type="text"
             />
+
+            <!-- Kebab / source-toggle menu (mobile) -->
+            <div class="relative shrink-0">
+              <button
+                type="button"
+                class="source-toggle-btn text-on-surface-variant p-xs rounded-lg hover:bg-surface-container-high transition-colors"
+                aria-label="Chat options"
+                aria-haspopup="true"
+              >
+                <span class="material-symbols-outlined text-[20px]"
+                  >more_vert</span
+                >
+              </button>
+
+              <div
+                class="source-toggle-menu hidden absolute bottom-full right-0 mb-2 w-56 bg-surface border border-outline-variant rounded-lg shadow-lg z-10 overflow-hidden"
+              >
+                <button
+                  type="button"
+                  class="source-toggle-option w-full flex items-center justify-between gap-sm px-sm py-sm hover:bg-surface-container transition-colors text-left"
+                  role="switch"
+                  aria-checked="false"
+                >
+                  <span
+                    class="source-toggle-label font-body-sm text-body-sm text-on-surface"
+                  >
+                    Source: Original
+                  </span>
+                  <span
+                    class="source-toggle-switch relative inline-flex h-5 w-9 items-center rounded-full bg-outline-variant transition-colors shrink-0"
+                  >
+                    <span
+                      class="source-toggle-knob inline-block h-4 w-4 rounded-full bg-surface shadow transform transition-transform"
+                      style="transform: translateX(2px)"
+                    ></span>
+                  </span>
+                </button>
+              </div>
+            </div>
+
             <button
               type="submit"
               aria-label="Send question"
-              class="bg-primary text-on-primary p-xs rounded-lg hover:opacity-90 transition-opacity"
+              class="bg-primary text-on-primary p-xs rounded-lg hover:opacity-90 transition-opacity shrink-0"
             >
               <span class="material-symbols-outlined text-[20px]">send</span>
             </button>
@@ -847,32 +1014,13 @@
       // =========================================================================
       // DENSELESS — WORKSPACE STATE ENGINE
       // =========================================================================
-      // All mock data lives here. Replace sections marked
-      // "TODO: HOOK ENDPOINT HERE" with real async/await fetch calls.
-      // =========================================================================
-
       const AppState = {
-        // -----------------------------------------------------------------------
-        // userProfile — identity & token balances
-        // TODO: HOOK ENDPOINT HERE FOR SUPABASE/FIREBASE
-        //   const { data } = await supabase.from('profiles').select('*').eq('id', userId).single();
-        //   AppState.userProfile = data;
-        // -----------------------------------------------------------------------
         userProfile: {
           username: "Abubakar",
           subscriptionPlan: "Pro",
-          tokens: {
-            remaining: 1000000,
-            total: 1250000,
-          },
+          tokens: { remaining: 1000000, total: 1250000 },
         },
 
-        // -----------------------------------------------------------------------
-        // chatConversations — AI workspace thread histories
-        // TODO: HOOK ENDPOINT HERE FOR SUPABASE/FIREBASE
-        //   const { data } = await supabase.from('chat_threads').select('*').eq('user_id', userId);
-        //   AppState.chatConversations = data;
-        // -----------------------------------------------------------------------
         chatConversations: [
           {
             id: "thread_001",
@@ -916,21 +1064,54 @@
           },
         ],
 
-        // Active thread index (points into chatConversations)
         activeThreadIndex: null,
-        // "HISTORY" | "SETUP" | "CHAT" — HISTORY is the default landing view
+        // "HISTORY" | "SETUP" | "CHAT"
         activeView: "HISTORY",
+
+        // CHANGED: source the AI should pull chunks from — "original" | "condensed"
+        sourceMode: "original",
       };
 
       // =========================================================================
-      // HELPER — format numbers
+      // HELPERS
       // =========================================================================
       function formatNumber(n) {
         return n.toLocaleString("en-US");
       }
 
+      // CHANGED: syncs every kebab menu (desktop + mobile) to AppState.sourceMode
+      function updateSourceToggleUI() {
+        const isCondensed = AppState.sourceMode === "condensed";
+
+        document.querySelectorAll(".source-toggle-label").forEach((el) => {
+          el.textContent = isCondensed
+            ? "Source: Condensed"
+            : "Source: Original";
+        });
+
+        document.querySelectorAll(".source-toggle-option").forEach((el) => {
+          el.setAttribute("aria-checked", String(isCondensed));
+        });
+
+        document.querySelectorAll(".source-toggle-switch").forEach((el) => {
+          el.classList.toggle("bg-primary", isCondensed);
+          el.classList.toggle("bg-outline-variant", !isCondensed);
+          const knob = el.querySelector(".source-toggle-knob");
+          if (knob)
+            knob.style.transform = isCondensed
+              ? "translateX(18px)"
+              : "translateX(2px)";
+        });
+      }
+
+      function toggleSourceMode() {
+        AppState.sourceMode =
+          AppState.sourceMode === "condensed" ? "original" : "condensed";
+        updateSourceToggleUI();
+      }
+
       // =========================================================================
-      // renderWorkspace() — populates token badge and chat thread from AppState
+      // renderWorkspace() — populates token badge, chat list, and active thread
       // =========================================================================
       function renderWorkspace() {
         const {
@@ -944,22 +1125,37 @@
             ? chatConversations[activeThreadIndex]
             : null;
 
-        // --- DOM Elements (one wrapper per view, not the same node twice) ---
-        const historyView = document.getElementById("chat-history-view");
-        const setupContainer = document.getElementById(
-          "new-chat-setup-container",
-        );
-        const messagesContainer = document.getElementById(
-          "chat-messages-container",
-        );
-        const chatViewHeader = document.getElementById("chat-view-header");
-        const chatViewActiveTitle = document.getElementById(
-          "chat-view-active-title",
-        );
-        const chatForm = document.getElementById("desktop-ai-assistant-form");
+        // --- View state routing: desktop + mobile, driven by the same activeView ---
+        const viewSets = [
+          {
+            history: "chat-history-view",
+            setup: "new-chat-setup-container",
+            messages: "chat-messages-container",
+            chatHeader: "chat-view-header",
+            chatTitle: "chat-view-active-title",
+            form: "desktop-ai-assistant-form",
+          },
+          {
+            history: "mobile-chat-history-view",
+            setup: "mobile-new-chat-setup-container",
+            messages: "mobile-chat-messages-container",
+            chatHeader: "mobile-chat-view-header",
+            chatTitle: "mobile-chat-view-active-title",
+            form: "mobile-ai-assistant-form",
+          },
+        ];
 
-        // --- View State Routing ---
-        if (historyView && setupContainer && messagesContainer && chatForm) {
+        viewSets.forEach((ids) => {
+          const historyView = document.getElementById(ids.history);
+          const setupContainer = document.getElementById(ids.setup);
+          const messagesContainer = document.getElementById(ids.messages);
+          const chatHeader = document.getElementById(ids.chatHeader);
+          const chatTitle = document.getElementById(ids.chatTitle);
+          const form = document.getElementById(ids.form);
+
+          if (!historyView || !setupContainer || !messagesContainer || !form)
+            return;
+
           historyView.classList.toggle("hidden", activeView !== "HISTORY");
           historyView.classList.toggle("flex", activeView === "HISTORY");
 
@@ -969,27 +1165,23 @@
           messagesContainer.classList.toggle("hidden", activeView !== "CHAT");
           messagesContainer.classList.toggle("flex", activeView === "CHAT");
 
-          if (chatViewHeader) {
-            chatViewHeader.classList.toggle("hidden", activeView !== "CHAT");
-            chatViewHeader.classList.toggle("flex", activeView === "CHAT");
+          if (chatHeader) {
+            chatHeader.classList.toggle("hidden", activeView !== "CHAT");
+            chatHeader.classList.toggle("flex", activeView === "CHAT");
           }
-          if (chatViewActiveTitle) {
-            chatViewActiveTitle.textContent = activeThread
-              ? activeThread.title
-              : "";
-          }
+          if (chatTitle)
+            chatTitle.textContent = activeThread ? activeThread.title : "";
 
-          chatForm.classList.toggle("hidden", activeView !== "CHAT");
-        }
+          form.classList.toggle("hidden", activeView !== "CHAT");
+        });
 
-        // --- Header Token Badge ---
-        // TODO: HOOK ENDPOINT HERE — replace AppState.userProfile.tokens with fetched data
+        // --- Header token badge ---
         const headerBadge = document.getElementById("header-token-badge");
         if (headerBadge) {
           headerBadge.textContent = `${formatNumber(userProfile.tokens.remaining)} Tokens Remaining`;
         }
 
-        // --- Conversation list (history view + mobile equivalent) ---
+        // --- Conversation list (desktop + mobile) ---
         ["chat-list-container", "mobile-chat-list-container"].forEach(
           (listId) => {
             const chatList = document.getElementById(listId);
@@ -1006,7 +1198,8 @@
               const container = document.createElement("div");
               const isActive = index === activeThreadIndex;
 
-              container.className = `border rounded-xl p-md shadow-sm cursor-pointer transition-all flex flex-col gap-1.5`;
+              container.className =
+                "border rounded-xl p-md shadow-sm cursor-pointer transition-all flex flex-col gap-1.5";
 
               if (isActive) {
                 container.classList.add(
@@ -1038,7 +1231,6 @@
         </p>
       `;
 
-              // Selecting a conversation opens it directly in the CHAT view
               container.addEventListener("click", () => {
                 AppState.activeThreadIndex = index;
                 AppState.activeView = "CHAT";
@@ -1050,18 +1242,21 @@
           },
         );
 
-        // --- Message thread (chat view + mobile equivalent) ---
+        // --- Message thread (desktop + mobile) ---
+        // CHANGED: min-w-0 + break-words/whitespace-pre-wrap so long unbroken
+        // strings wrap inside the bubble instead of expanding the page width.
         ["chat-messages-container", "mobile-chat-messages-container"].forEach(
           (containerId) => {
             const chatContainer = document.getElementById(containerId);
             if (!chatContainer || !activeThread) return;
+
             const inner = document.createElement("div");
-            inner.className = "flex flex-col gap-md";
+            inner.className = "flex flex-col gap-md min-w-0";
 
             activeThread.messages.forEach((msg) => {
               const isAI = msg.role === "ai";
               const wrapper = document.createElement("div");
-              wrapper.className = `flex flex-col gap-xs${isAI ? "" : " items-end"}`;
+              wrapper.className = `flex flex-col gap-xs min-w-0${isAI ? "" : " items-end"}`;
 
               const label = document.createElement("span");
               label.className =
@@ -1070,8 +1265,8 @@
 
               const bubble = document.createElement("div");
               bubble.className = isAI
-                ? "bg-surface-container-high text-on-surface p-sm rounded-xl rounded-tl-none font-body-sm max-w-[85%]"
-                : "bg-primary text-on-primary p-sm rounded-xl rounded-tr-none font-body-sm max-w-[85%]";
+                ? "bg-surface-container-high text-on-surface p-sm rounded-xl rounded-tl-none font-body-sm max-w-[85%] break-words whitespace-pre-wrap"
+                : "bg-primary text-on-primary p-sm rounded-xl rounded-tr-none font-body-sm max-w-[85%] break-words whitespace-pre-wrap";
               bubble.textContent = msg.text;
 
               wrapper.appendChild(label);
@@ -1101,14 +1296,12 @@
       }
 
       function backToHistory() {
-        // Keep activeThreadIndex as-is so the conversation the user was just
-        // viewing stays highlighted in the list — only the view changes.
         AppState.activeView = "HISTORY";
         renderWorkspace();
       }
 
-      function proceedToNewChat() {
-        const topicInput = document.getElementById("new-chat-topic-input");
+      // CHANGED: now takes the relevant topic <input> so desktop/mobile can share it
+      function proceedToNewChat(topicInput) {
         const topic = topicInput ? topicInput.value.trim() : "";
 
         AppState.chatConversations.unshift({
@@ -1127,38 +1320,84 @@
 
         AppState.activeThreadIndex = 0;
         AppState.activeView = "CHAT";
-        if (topicInput) topicInput.value = ""; // Clear input for next time
+        if (topicInput) topicInput.value = "";
         renderWorkspace();
       }
 
+      // CHANGED: builds the request payload (prompt + source) — this is the
+      // object your backend endpoint should receive.
       function sendChatMessage(input) {
-        const prompt = input.value.trim();
-        if (!prompt) return;
+        try {
+          if (!input) {
+            console.error("sendChatMessage: input element not found");
+            return;
+          }
 
-        const activeThread =
-          AppState.chatConversations[AppState.activeThreadIndex];
-        activeThread.messages.push({ role: "user", text: prompt });
-        activeThread.lastMessage = prompt;
-        activeThread.timestamp = "Just now";
-        if (activeThread.title === "New academic consultation") {
-          activeThread.title =
-            prompt.length > 38 ? `${prompt.slice(0, 38)}…` : prompt;
+          const prompt = input.value.trim();
+          if (!prompt) return;
+
+          // Guard: no active thread selected — this is the case that was crashing
+          if (
+            AppState.activeThreadIndex === null ||
+            !AppState.chatConversations[AppState.activeThreadIndex]
+          ) {
+            console.error(
+              "sendChatMessage: no active thread — activeThreadIndex is",
+              AppState.activeThreadIndex,
+            );
+            return;
+          }
+
+          const activeThread =
+            AppState.chatConversations[AppState.activeThreadIndex];
+
+          const requestPayload = {
+            prompt: prompt,
+            source: AppState.sourceMode,
+            threadId: activeThread.id,
+            documentId: activeThread.activeDocument,
+          };
+
+          // TODO: HOOK ENDPOINT HERE
+          //   const res = await fetch('/api/ai/query', { ... body: JSON.stringify(requestPayload) });
+
+          activeThread.messages.push({
+            role: "user",
+            text: prompt,
+            source: AppState.sourceMode,
+          });
+          activeThread.lastMessage = prompt;
+          activeThread.timestamp = "Just now";
+          if (activeThread.title === "New academic consultation") {
+            activeThread.title =
+              prompt.length > 38 ? `${prompt.slice(0, 38)}…` : prompt;
+          }
+
+          activeThread.messages.push({
+            role: "ai",
+            text: `(Source: ${AppState.sourceMode}) Based on the current document, ${prompt
+              .toLowerCase()
+              .replace(
+                /[.?!]+$/,
+                "",
+              )} relates to the key software engineering concepts shown in the study notes. I can break it down further or give an example.`,
+          });
+
+          input.value = "";
+          renderWorkspace();
+        } catch (err) {
+          console.error("sendChatMessage failed:", err);
         }
-        activeThread.messages.push({
-          role: "ai",
-          text: `Based on the current document, ${prompt.toLowerCase().replace(/[.?!]+$/, "")} relates to the key software engineering concepts shown in the study notes. I can break it down further or give an example.`,
-        });
-        input.value = "";
-        renderWorkspace();
       }
 
       // =========================================================================
-      // INIT — run render on DOMContentLoaded
+      // INIT
       // =========================================================================
       document.addEventListener("DOMContentLoaded", () => {
         renderWorkspace();
+        updateSourceToggleUI();
 
-        // Tab Toggling logic
+        // Tab Toggling (unchanged)
         const tabOriginal = document.getElementById("tab-original");
         const tabCondensed = document.getElementById("tab-condensed");
         const contentOriginal = document.getElementById("content-original");
@@ -1173,7 +1412,6 @@
           tabOriginal.addEventListener("click", () => {
             contentOriginal.classList.remove("hidden");
             contentCondensed.classList.add("hidden");
-
             tabOriginal.className =
               "px-2 pb-4 pt-5 font-body-sm text-body-sm font-bold border-b-[3px] border-primary transition-colors text-primary";
             tabCondensed.className =
@@ -1183,7 +1421,6 @@
           tabCondensed.addEventListener("click", () => {
             contentOriginal.classList.add("hidden");
             contentCondensed.classList.remove("hidden");
-
             tabCondensed.className =
               "px-2 pb-4 pt-5 font-body-sm text-body-sm font-bold border-b-[3px] border-primary transition-colors text-primary";
             tabOriginal.className =
@@ -1191,7 +1428,7 @@
           });
         }
 
-        // Mobile AI Assistant modal
+        // Mobile modal open/close
         const mobileAiAssistantBtn = document.getElementById(
           "mobile-ai-assistant-btn",
         );
@@ -1201,15 +1438,18 @@
         const closeMobileAiAssistantBtn = document.getElementById(
           "close-mobile-ai-assistant-btn",
         );
-        const mobileAiAssistantInput = document.getElementById(
-          "mobile-ai-assistant-input",
-        );
 
         function openMobileAiAssistant() {
           mobileAiAssistantModal.classList.remove("hidden");
           mobileAiAssistantModal.classList.add("flex");
           mobileAiAssistantBtn.setAttribute("aria-expanded", "true");
-          mobileAiAssistantInput.focus();
+          // CHANGED: land on whichever view state is current (parity with desktop)
+          renderWorkspace();
+          const focusTarget =
+            AppState.activeView === "CHAT"
+              ? document.getElementById("mobile-ai-assistant-input")
+              : document.getElementById("mobile-new-chat-btn-secondary");
+          if (focusTarget) focusTarget.focus();
         }
 
         function closeMobileAiAssistant() {
@@ -1219,15 +1459,13 @@
           mobileAiAssistantBtn.focus();
         }
 
-        if (mobileAiAssistantBtn) {
+        if (mobileAiAssistantBtn)
           mobileAiAssistantBtn.addEventListener("click", openMobileAiAssistant);
-        }
-        if (closeMobileAiAssistantBtn) {
+        if (closeMobileAiAssistantBtn)
           closeMobileAiAssistantBtn.addEventListener(
             "click",
             closeMobileAiAssistant,
           );
-        }
         if (mobileAiAssistantModal) {
           mobileAiAssistantModal.addEventListener("click", (event) => {
             if (event.target === mobileAiAssistantModal)
@@ -1244,65 +1482,113 @@
           }
         });
 
-        // Conversation selection, creation, and prompt submission
+        // --- New chat / setup / back navigation (desktop + mobile) ---
         const newChatBtn = document.getElementById("new-chat-btn");
         const newChatBtnSecondary = document.getElementById(
           "new-chat-btn-secondary",
         );
-        const mobileNewChatBtn = document.getElementById("mobile-new-chat-btn");
         const cancelSetupBtn = document.getElementById("cancel-setup-btn");
         const backToHistoryBtn = document.getElementById("back-to-history-btn");
         const startConvoBtn = document.getElementById("start-convo-btn");
+        const topicInput = document.getElementById("new-chat-topic-input");
 
-        const desktopChatForm = document.getElementById(
-          "desktop-ai-assistant-form",
+        const mobileNewChatBtn = document.getElementById("mobile-new-chat-btn");
+        const mobileNewChatBtnSecondary = document.getElementById(
+          "mobile-new-chat-btn-secondary",
         );
-        const mobileChatForm = document.getElementById(
-          "mobile-ai-assistant-form",
+        const mobileBackToHistoryBtn = document.getElementById(
+          "mobile-back-to-history-btn",
+        );
+        const mobileStartConvoBtn = document.getElementById(
+          "mobile-start-convo-btn",
+        );
+        const mobileTopicInput = document.getElementById(
+          "mobile-new-chat-topic-input",
         );
 
-        const desktopChatInput = document.getElementById(
-          "desktop-ai-assistant-input",
-        );
-
-        // Bind New Chat buttons (header icon, bottom button, mobile)
         if (newChatBtn)
           newChatBtn.addEventListener("click", triggerNewChatSetup);
         if (newChatBtnSecondary)
           newChatBtnSecondary.addEventListener("click", triggerNewChatSetup);
         if (mobileNewChatBtn)
           mobileNewChatBtn.addEventListener("click", triggerNewChatSetup);
+        if (mobileNewChatBtnSecondary)
+          mobileNewChatBtnSecondary.addEventListener(
+            "click",
+            triggerNewChatSetup,
+          );
 
-        // Bind Cancel (back to history from setup)
         if (cancelSetupBtn)
           cancelSetupBtn.addEventListener("click", cancelNewChatSetup);
-
-        // Bind Back (back to history from an open chat)
         if (backToHistoryBtn)
           backToHistoryBtn.addEventListener("click", backToHistory);
+        if (mobileBackToHistoryBtn)
+          mobileBackToHistoryBtn.addEventListener("click", backToHistory);
 
-        // Bind Start Conversation (Next) button
         if (startConvoBtn)
-          startConvoBtn.addEventListener("click", proceedToNewChat);
+          startConvoBtn.addEventListener("click", () =>
+            proceedToNewChat(topicInput),
+          );
+        if (mobileStartConvoBtn)
+          mobileStartConvoBtn.addEventListener("click", () =>
+            proceedToNewChat(mobileTopicInput),
+          );
 
-        // Bind Submit Forms (Desktop & Mobile)
+        // --- Submit forms ---
+        const desktopChatForm = document.getElementById(
+          "desktop-ai-assistant-form",
+        );
+        const mobileChatForm = document.getElementById(
+          "mobile-ai-assistant-form",
+        );
+        const desktopChatInput = document.getElementById(
+          "desktop-ai-assistant-input",
+        );
+        const mobileAiAssistantInput = document.getElementById(
+          "mobile-ai-assistant-input",
+        );
+
         if (desktopChatForm) {
           desktopChatForm.addEventListener("submit", (event) => {
             event.preventDefault();
             sendChatMessage(desktopChatInput);
           });
         }
-
         if (mobileChatForm) {
           mobileChatForm.addEventListener("submit", (event) => {
             event.preventDefault();
             sendChatMessage(mobileAiAssistantInput);
           });
         }
+
+        // --- Kebab / source-toggle menus (desktop + mobile) ---
+        document.querySelectorAll(".source-toggle-btn").forEach((btn) => {
+          btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            const menu = btn.nextElementSibling;
+            document.querySelectorAll(".source-toggle-menu").forEach((m) => {
+              if (m !== menu) m.classList.add("hidden");
+            });
+            if (menu) menu.classList.toggle("hidden");
+          });
+        });
+
+        document.querySelectorAll(".source-toggle-option").forEach((btn) => {
+          btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            toggleSourceMode();
+          });
+        });
+
+        document.addEventListener("click", () => {
+          document
+            .querySelectorAll(".source-toggle-menu")
+            .forEach((m) => m.classList.add("hidden"));
+        });
       });
     </script>
 
-    <script src="/static/js/workspace.js"></script>
+    <!--<script src="/static/js/workspace.js"></script>-->
     <script src="/static/js/app.js"></script>
   </body>
 </html>
