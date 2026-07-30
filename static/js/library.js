@@ -173,6 +173,87 @@ document.addEventListener("DOMContentLoaded", () => {
     "active-course-breadcrumb",
   );
 
+  // ===== Mobile responsive panel switching =====
+
+  const MOBILE_BREAKPOINT = 768; // Tailwind's `md` breakpoint
+
+  const coursePanel = document.getElementById("course-selection-panel");
+  const topicPanel = document.getElementById("topic-library-panel");
+  const topicHeader = topicPanel.querySelector("header");
+  const headerTitleWrap = topicHeader.querySelector("div"); // wraps breadcrumb + h1
+
+  function isMobile() {
+    return window.innerWidth < MOBILE_BREAKPOINT;
+  }
+
+  // --- 1. Create the back button dynamically ---
+  const backBtn = document.createElement("button");
+  backBtn.id = "mobile-back-btn";
+  backBtn.type = "button";
+  backBtn.className =
+    "md:hidden hidden items-center justify-center p-xs -ml-1 mr-xs rounded-full hover:bg-surface-container-low text-on-background shrink-0";
+  backBtn.innerHTML = `<span class="material-symbols-outlined">arrow_back</span>`;
+
+  // Wrap the back button + existing title block in a row so they sit inline on mobile
+  const mobileHeaderRow = document.createElement("div");
+  mobileHeaderRow.className = "flex items-center w-full md:contents";
+  // md:contents makes the wrapper "disappear" on desktop so your original md:flex-row layout is untouched
+
+  topicHeader.insertBefore(mobileHeaderRow, headerTitleWrap);
+  mobileHeaderRow.appendChild(backBtn);
+  mobileHeaderRow.appendChild(headerTitleWrap);
+
+  // --- 2. Helpers to switch views on mobile ---
+  function showTopicsView() {
+    if (!isMobile()) return;
+    coursePanel.classList.add("hidden");
+    topicPanel.classList.remove("hidden");
+    backBtn.classList.remove("hidden");
+    backBtn.classList.add("flex");
+  }
+
+  function showCoursesView() {
+    if (!isMobile()) return;
+    topicPanel.classList.add("hidden");
+    coursePanel.classList.remove("hidden");
+    backBtn.classList.add("hidden");
+    backBtn.classList.remove("flex");
+  }
+
+  // --- 3. Reset forced classes when resizing across the breakpoint ---
+  function handleResize() {
+    if (!isMobile()) {
+      coursePanel.classList.remove("hidden");
+      topicPanel.classList.remove("hidden");
+      backBtn.classList.add("hidden");
+      backBtn.classList.remove("flex");
+    } else {
+      // On mobile with no course selected yet, default to showing the list
+      if (!activeCourseId) {
+        showCoursesView();
+      }
+    }
+  }
+  window.addEventListener("resize", handleResize);
+
+  // --- 4. Wire up back button ---
+  backBtn.addEventListener("click", () => {
+    showCoursesView();
+  });
+
+  const breadcrumbLibraryLink = document.getElementById(
+    "breadcrumb-library-link",
+  );
+  breadcrumbLibraryLink.addEventListener("click", () => {
+    showCoursesView();
+  });
+
+  // --- 5. Initialize on load: mobile starts on the courses list, topics hidden ---
+  if (isMobile()) {
+    topicPanel.classList.add("hidden");
+  }
+
+  // --- 6. Hook into your existing course click handler ---
   courseButtons.forEach((btn) => {
     btn.addEventListener("click", async (e) => {
       // 1. UI Updates: Highlight selected course
@@ -189,19 +270,21 @@ document.addEventListener("DOMContentLoaded", () => {
       if (activeCourseBreadcrumb)
         activeCourseBreadcrumb.textContent = courseName;
 
+      // >>> Switch to topics view on mobile <
+      showTopicsView();
+
       // 3. Fetch Topics from Backend
       topicList.innerHTML =
         '<div class="p-md text-center">Loading topics...</div>';
 
       try {
-        // Cookies are sent automatically; no Authorization header needed!
         const response = await fetch(
           `/library/courses/${activeCourseId}/topics`,
         );
         if (response.ok) {
           const data = await response.json();
-          currentTopics = data.topics; //globally
-          renderTopics(); // Function defined below
+          currentTopics = data.topics;
+          renderTopics();
         } else {
           topicList.innerHTML =
             '<div class="p-md text-center text-error">Failed to load topics.</div>';
