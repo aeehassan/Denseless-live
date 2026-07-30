@@ -1,0 +1,859 @@
+<!DOCTYPE html>
+<html lang="en" class="light">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Denseless - AI Workspace</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "on-surface-variant": "#494551",
+            "tertiary-fixed-dim": "#e7c365",
+            "error-container": "#ffdad6",
+            "surface-container-high": "#ebe6ee",
+            "on-primary-fixed": "#22005d",
+            "on-tertiary-fixed": "#241a00",
+            background: "#fdf8ff",
+            "on-error-container": "#93000a",
+            "secondary-container": "#e0d4fd",
+            "primary-fixed": "#e9ddff",
+            "secondary-fixed-dim": "#cdc0e8",
+            "inverse-on-surface": "#f4eff7",
+            "surface-variant": "#e6e1e9",
+            "surface-container": "#f1ecf4",
+            tertiary: "#765b00",
+            "surface-container-lowest": "#ffffff",
+            "surface-tint": "#6750a4",
+            "primary-fixed-dim": "#cfbdff",
+            "outline-variant": "#cbc4d2",
+            primary: "#4f388a",
+            "tertiary-fixed": "#ffdf93",
+            "on-secondary-fixed-variant": "#4a4263",
+            "on-background": "#1c1b20",
+            "surface-dim": "#ddd8e0",
+            "on-primary-container": "#e0d2ff",
+            surface: "#fdf8ff",
+            "surface-container-low": "#f7f2fa",
+            "on-tertiary-fixed-variant": "#594400",
+            outline: "#7a7582",
+            "on-secondary": "#ffffff",
+            "on-tertiary": "#ffffff",
+            "tertiary-container": "#c9a74d",
+            "secondary-fixed": "#e8ddff",
+            "on-tertiary-container": "#503d00",
+            error: "#ba1a1a",
+            "primary-container": "#6750a4",
+            "on-error": "#ffffff",
+            "on-secondary-container": "#635a7c",
+            "inverse-surface": "#312f35",
+            secondary: "#63597c",
+            "inverse-primary": "#cfbdff",
+            "on-primary-fixed-variant": "#4e378a",
+            "surface-bright": "#fdf8ff",
+            "on-secondary-fixed": "#1e1635",
+            "surface-container-highest": "#e6e1e9",
+            "on-surface": "#1c1b20",
+            "on-primary": "#ffffff"
+          },
+          borderRadius: {
+            DEFAULT: "0.125rem",
+            lg: "0.25rem",
+            xl: "0.5rem",
+            full: "0.75rem"
+          },
+          spacing: {
+            xl: "80px",
+            base: "4px",
+            margin: "40px",
+            md: "24px",
+            sm: "16px",
+            gutter: "24px",
+            xs: "8px",
+            lg: "48px"
+          },
+          fontFamily: {
+            "body-lg": ["Roboto"],
+            h2: ["Inter"],
+            "body-md": ["Roboto"],
+            h1: ["Inter"],
+            "body-sm": ["Roboto"],
+            "label-caps": ["Nunito"],
+            h3: ["Inter"]
+          },
+          fontSize: {
+            "label-caps": ["12px", { lineHeight: "1", letterSpacing: "0.05em", fontWeight: "600" }],
+            "body-md": ["16px", { lineHeight: "1.6", letterSpacing: "0", fontWeight: "400" }],
+            "body-lg": ["18px", { lineHeight: "1.6", letterSpacing: "0", fontWeight: "400" }],
+            h3: ["24px", { lineHeight: "1.4", letterSpacing: "0", fontWeight: "600" }],
+            h1: ["40px", { lineHeight: "1.2", letterSpacing: "-0.02em", fontWeight: "700" }],
+            h2: ["32px", { lineHeight: "1.3", letterSpacing: "-0.01em", fontWeight: "600" }],
+            "body-sm": ["14px", { lineHeight: "1.5", letterSpacing: "0", fontWeight: "400" }]
+          }
+        }
+      }
+    }
+  </script>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto:wght@400;500;700&family=Nunito:wght@400;500;600;700&display=swap"
+    rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap"
+    rel="stylesheet">
+  <style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+    }
+    
+    ::-webkit-scrollbar { display: none; }
+    html, body, .scrollable-container, .overflow-y-auto, .overflow-x-auto {
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+    }
+
+    /* Desktop Sidebar Collapse Styles */
+    .sidebar-collapsed {
+      width: 72px !important;
+    }
+    
+    .sidebar-collapsed .nav-text {
+      display: none !important;
+    }
+    
+    .sidebar-collapsed .nav-label-content {
+      display: none !important;
+    }
+    
+    .sidebar-collapsed .px-md.mb-md .flex.items-center.gap-xs {
+      flex-direction: column;
+      gap: 16px;
+    }
+    
+    .sidebar-collapsed a,
+    .sidebar-collapsed button {
+      justify-content: center !important;
+      padding-left: 0 !important;
+      padding-right: 0 !important;
+    }
+    
+    .sidebar-collapsed .px-md,
+    .sidebar-collapsed .px-sm {
+      padding-left: 0.5rem !important;
+      padding-right: 0.5rem !important;
+    }
+    
+    .sidebar-collapsed li {
+      padding-left: 0.5rem !important;
+      padding-right: 0.5rem !important;
+    }
+    
+    .sidebar-collapsed .border-l-4 {
+      border-left-width: 4px !important;
+      border-radius: 0.25rem !important;
+      margin-left: 0 !important;
+    }
+    
+    /* Mobile Drawer Styles */
+    .mobile-drawer {
+      transform: translateX(-100%);
+      transition: transform 0.3s ease-in-out;
+    }
+    
+    .mobile-drawer.open {
+      transform: translateX(0);
+    }
+    
+    .mobile-drawer-overlay {
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 0.3s ease-in-out, visibility 0.3s ease-in-out;
+    }
+    
+    .mobile-drawer-overlay.open {
+      opacity: 1;
+      visibility: visible;
+    }
+    
+    /* Level 1 Container Depth */
+    .level-1-container {
+      border: 1px solid #cbc4d2;
+      background-color: #ffffff;
+      border-radius: 0.75rem;
+      box-shadow: none;
+    }
+  </style>
+</head>
+
+<body class="bg-background text-on-background font-body-md min-h-screen flex">
+
+  <!-- Desktop Sidebar (hidden on mobile) -->
+  <nav id="desktop-sidebar"
+    class="hidden md:flex flex-col h-screen w-64 py-md gap-sm bg-surface-container-low border-r border-outline-variant shrink-0 z-50 sticky top-0 transition-all duration-300">
+    <!-- Logo Section -->
+    <div class="px-md mb-md">
+      <div class="flex items-center gap-xs flex-row-reverse justify-between">
+        <button id="sidebar-toggle"
+          class="p-1 hover:bg-surface-container rounded-full text-on-surface-variant transition-transform">
+          <span class="material-symbols-outlined text-[20px]">chevron_left</span>
+        </button>
+        <span class="material-symbols-outlined text-primary text-[32px]"
+          style="font-variation-settings: 'FILL' 1;">auto_stories</span>
+        <div class="flex flex-col nav-label-content">
+          <span class="font-h3 text-h3 font-semibold text-primary">Denseless</span>
+          <span class="font-label-caps text-label-caps text-on-surface-variant">Academic Assistant</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Navigation Links -->
+    <div class="flex-1 flex flex-col gap-base px-xs overflow-y-auto">
+      <a class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+        href="dashboard.html">
+        <span class="material-symbols-outlined">dashboard</span>
+        <span class="font-label-caps text-label-caps nav-text">Dashboard</span>
+      </a>
+      <a class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+        href="library.html">
+        <span class="material-symbols-outlined">library_books</span>
+        <span class="font-label-caps text-label-caps nav-text">Library</span>
+      </a>
+      <a class="flex items-center gap-sm px-sm py-xs rounded-lg transition-all text-primary font-bold border-l-4 border-primary bg-surface-container-high"
+        href="workspace.html">
+        <span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">auto_awesome</span>
+        <span class="font-label-caps text-label-caps nav-text">AI Workspace</span>
+      </a>
+      <a class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+        href="quizzes.html">
+        <span class="material-symbols-outlined">quiz</span>
+        <span class="font-label-caps text-label-caps nav-text">Quizzes</span>
+      </a>
+      <a class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+        href="analytics.html">
+        <span class="material-symbols-outlined">insights</span>
+        <span class="font-label-caps text-label-caps nav-text">Analytics</span>
+      </a>
+    </div>
+
+    <!-- Bottom Navigation -->
+    <div class="mt-auto flex flex-col gap-base px-xs border-t border-outline-variant pt-sm">
+      <a class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+        href="#">
+        <span class="material-symbols-outlined">settings</span>
+        <span class="font-label-caps text-label-caps nav-text">Settings</span>
+      </a>
+      <a class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+        href="#">
+        <span class="material-symbols-outlined">help</span>
+        <span class="font-label-caps text-label-caps nav-text">Help</span>
+      </a>
+      <a class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+        href="#">
+        <span class="material-symbols-outlined">logout</span>
+        <span class="font-label-caps text-label-caps nav-text">Logout</span>
+      </a>
+    </div>
+  </nav>
+
+  <!-- Mobile Drawer Overlay -->
+  <div id="mobile-drawer-overlay" class="mobile-drawer-overlay fixed inset-0 bg-black/50 z-40 md:hidden"></div>
+
+  <!-- Mobile Drawer -->
+  <nav id="mobile-drawer"
+    class="mobile-drawer fixed top-0 left-0 h-full w-72 bg-surface-container-low border-r border-outline-variant z-50 md:hidden flex flex-col">
+    <!-- Mobile Drawer Header -->
+    <div class="px-md py-md border-b border-outline-variant">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-xs">
+          <span class="material-symbols-outlined text-primary text-[32px]"
+            style="font-variation-settings: 'FILL' 1;">auto_stories</span>
+          <div class="flex flex-col">
+            <span class="font-h1 text-h1 font-semibold text-primary">Denseless</span>
+            <span class="font-label-caps text-label-caps text-on-surface-variant">Academic Assistant</span>
+          </div>
+        </div>
+        <button id="mobile-drawer-close"
+          class="p-1 hover:bg-surface-container rounded-full text-on-surface-variant transition-transform">
+          <span class="material-symbols-outlined text-[20px]">close</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Mobile Navigation Links -->
+    <div class="flex-1 flex flex-col gap-base px-xs overflow-y-auto py-md">
+      <a class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+        href="dashboard.html">
+        <span class="material-symbols-outlined">dashboard</span>
+        <span class="font-label-caps text-label-caps">Dashboard</span>
+      </a>
+      <a class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+        href="library.html">
+        <span class="material-symbols-outlined">library_books</span>
+        <span class="font-label-caps text-label-caps">Library</span>
+      </a>
+      <a class="flex items-center gap-sm px-sm py-xs rounded-lg transition-all text-primary font-bold border-l-4 border-primary bg-surface-container-high"
+        href="workspace.html">
+        <span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">auto_awesome</span>
+        <span class="font-label-caps text-label-caps">AI Workspace</span>
+      </a>
+      <a class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+        href="quizzes.html">
+        <span class="material-symbols-outlined">quiz</span>
+        <span class="font-label-caps text-label-caps">Quizzes</span>
+      </a>
+      <a class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+        href="analytics.html">
+        <span class="material-symbols-outlined">insights</span>
+        <span class="font-label-caps text-label-caps">Analytics</span>
+      </a>
+    </div>
+
+    <!-- Mobile Bottom Navigation -->
+    <div class="mt-auto flex flex-col gap-base px-xs border-t border-outline-variant pt-sm pb-md">
+      <a class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+        href="#">
+        <span class="material-symbols-outlined">settings</span>
+        <span class="font-label-caps text-label-caps">Settings</span>
+      </a>
+      <a class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+        href="#">
+        <span class="material-symbols-outlined">help</span>
+        <span class="font-label-caps text-label-caps">Help</span>
+      </a>
+      <a class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+        href="#">
+        <span class="material-symbols-outlined">logout</span>
+        <span class="font-label-caps text-label-caps">Logout</span>
+      </a>
+    </div>
+  </nav>
+
+  <!-- Main Content Area -->
+  <main class="flex-grow relative min-h-screen flex-1 flex flex-col">
+    <!-- Top App Bar -->
+    <header
+      class="bg-surface-container-lowest border-b border-outline-variant top-0 z-30 flex justify-between items-center px-md h-16 w-full sticky">
+      <div class="flex items-center gap-md">
+        <!-- Mobile Menu Trigger -->
+        <button id="mobile-menu-trigger" class="md:hidden text-on-surface-variant hover:text-on-surface">
+          <span class="material-symbols-outlined">menu</span>
+        </button>
+        <!-- Mobile Logo (visible only on mobile) -->
+        <div class="md:hidden flex items-center gap-xs">
+          <span class="material-symbols-outlined text-primary text-[24px]"
+            style="font-variation-settings: 'FILL' 1;">auto_stories</span>
+          <span class="font-h3 text-h3 font-bold text-primary">Denseless</span>
+        </div>
+        <!-- Search Bar (desktop) -->
+        <div
+          class="hidden md:flex items-center bg-surface-container-low rounded-full px-sm py-[6px] border border-outline-variant focus-within:border-primary w-64 transition-colors">
+          <span class="material-symbols-outlined text-on-surface-variant text-[20px] mr-xs">search</span>
+          <input
+            class="bg-transparent border-none outline-none font-body-sm text-body-sm text-on-surface w-full placeholder:text-on-surface-variant"
+            placeholder="Search workspace..." type="text">
+        </div>
+      </div>
+      <div class="flex items-center gap-md">
+        <!-- Token Badge (hidden on mobile) -->
+        <div
+          class="hidden sm:flex items-center gap-xs text-primary font-body-sm text-body-sm bg-primary-container/10 px-sm py-xs rounded-full">
+          <span class="material-symbols-outlined text-[16px]">toll</span>
+          <span id="header-token-badge">1,240 Tokens Remaining</span>
+        </div>
+        <!-- Account -->
+        <button class="text-on-surface-variant hover:bg-surface-container-high transition-colors p-xs rounded-full">
+          <span class="material-symbols-outlined">account_circle</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Split Screen Content -->
+    <div class="flex-1 flex overflow-hidden">
+      <!-- Left: Reading Canvas -->
+      <section class="flex-1 flex flex-col overflow-hidden">
+        <!-- Tab Navigation -->
+        <div
+          class="flex justify-between items-center px-md min-h-[56px] border-b border-outline-variant shrink-0 bg-surface">
+          <div class="flex h-full items-end gap-md">
+            <button
+              id="tab-original"
+              class="px-2 pb-4 pt-5 font-body-sm text-body-sm font-bold border-b-[3px] border-primary transition-colors text-primary">
+              Original PDF
+            </button>
+            <button
+              id="tab-condensed"
+              class="px-2 pb-4 pt-5 font-body-sm text-body-sm font-bold transition-colors border-b-[3px] border-transparent hover:text-primary text-on-surface-variant">
+              Condensed Note
+            </button>
+          </div>
+        </div>
+        <!-- Content -->
+        <div id="content-original" class="flex-1 overflow-y-auto p-lg bg-surface-container-lowest">
+          <div class="max-w-4xl mx-auto font-body-md text-on-surface leading-relaxed">
+            <h2 class="font-h3 text-h3 mb-4">Course Contents:</h2>
+            <p class="mb-6">Introduction; Software Design; Object Modeling using UML; Software Architecture and UI
+              Design; Coding and Maintenance; Project Management; Software Metrics; Process Models; Software Testing;
+              Software Reliability and Quality Management; Computer Aided Software Engineering (CASE); Coding standards
+              and guidelines; Software configuration management.</p>
+            <h2 class="font-h3 text-h3 mb-4">Introduction</h2>
+            <h3 class="text-body-lg font-bold mb-2">The Term Software</h3>
+            <p class="mb-6">Software is a set of instructions used to acquire inputs, process them and produce the
+              results. Software is a logical program written by any programming language. It is also termed as an
+              outcome of different types of activities and processes like planning, designing, analysis, development,
+              testing, operation and maintenance.</p>
+            <h2 class="font-h3 text-h3 mb-4">Software Tree:</h2>
+            <h3 class="text-body-lg font-bold mb-4">Today's software is comprised of:</h3>
+            <ol class="list-decimal list-inside space-y-2 ml-4 mb-6">
+              <li class="font-medium">Source Code</li>
+              <li class="font-medium">Executable</li>
+              <li class="font-medium">Design Documents</li>
+              <li class="font-medium">Operations</li>
+              <li class="font-medium">System Manuals</li>
+            </ol>
+          </div>
+        </div>
+        
+        <!-- Condensed Note Content -->
+        <div id="content-condensed" class="hidden flex-1 overflow-y-auto p-lg bg-surface-container-lowest">
+          <div class="max-w-4xl mx-auto font-body-md text-on-surface leading-relaxed">
+            <!-- Header Block -->
+            <div class="mb-lg border-b border-outline-variant pb-md">
+              <span class="font-label-caps text-label-caps text-primary bg-primary-container/20 px-sm py-xs rounded-full uppercase font-bold">Condensed AI Note</span>
+              <h1 class="font-h2 text-h2 text-on-background mt-sm">Software Engineering Fundamentals - Study Sheet</h1>
+              <p class="font-body-sm text-body-sm text-on-surface-variant mt-xs">Synthesized revision note from Chapter 1 & 2</p>
+            </div>
+
+            <!-- Key Concepts Grid -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-sm mb-lg">
+              <div class="bg-surface-container-low border border-outline-variant rounded-xl p-md">
+                <div class="flex items-center gap-xs mb-xs text-primary">
+                  <span class="material-symbols-outlined text-[20px]">menu_book</span>
+                  <h3 class="font-body-md text-body-md font-bold">Primary Definition</h3>
+                </div>
+                <p class="font-body-sm text-body-sm text-on-surface-variant">
+                  <strong>Software Engineering</strong> is a systematic, disciplined, quantifiable approach to the development, operation, and maintenance of software.
+                </p>
+              </div>
+              <div class="bg-surface-container-low border border-outline-variant rounded-xl p-md">
+                <div class="flex items-center gap-xs mb-xs text-secondary">
+                  <span class="material-symbols-outlined text-[20px]">architecture</span>
+                  <h3 class="font-body-md text-body-md font-bold">The Core Components</h3>
+                </div>
+                <p class="font-body-sm text-body-sm text-on-surface-variant">
+                  Comprised of <strong>Source Code</strong>, <strong>Executable Files</strong>, <strong>Design & Architecture Documents</strong>, <strong>System Operations</strong>, and <strong>User Manuals</strong>.
+                </p>
+              </div>
+            </div>
+
+            <!-- Detailed Notes -->
+            <div class="flex flex-col gap-md mb-lg">
+              <div>
+                <h3 class="font-h3 text-h3 text-on-surface mb-xs">Software Processes vs. SDLC Models</h3>
+                <p class="font-body-sm text-body-sm text-on-surface-variant">
+                  A software process model is an abstract representation of a process. Common models include:
+                </p>
+                <ul class="list-disc list-inside mt-sm space-y-xs font-body-sm text-body-sm text-on-surface-variant">
+                  <li><strong>Waterfall:</strong> Strict sequential phases (Requirements, Design, Implementation, Testing, Maintenance). Excellent for stable requirements.</li>
+                  <li><strong>Agile:</strong> Iterative development focusing on customer collaboration, working software, and rapid adaptation to change.</li>
+                  <li><strong>Spiral:</strong> Risk-driven model combining prototyping and waterfall principles.</li>
+                </ul>
+              </div>
+
+              <!-- AI Highlight Box -->
+              <div class="bg-primary-container/10 border-l-4 border-primary rounded-r-xl p-md my-sm">
+                <div class="flex items-center gap-xs text-primary mb-xs font-semibold font-body-md">
+                  <span class="material-symbols-outlined text-[18px]">auto_awesome</span>
+                  <span>AI Highlight: Key Exam Takeaway</span>
+                </div>
+                <p class="font-body-sm text-body-sm text-on-surface-variant">
+                  Examiners heavily test the transition from traditional sequential methodologies to iterative Agile methods. Be prepared to explain how continuous integration reduces deployment risks.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right: AI Chat Panel (hidden on mobile/tablet) -->
+      <aside
+        class="w-[360px] bg-surface-container-low border-l border-outline-variant flex-col overflow-hidden shrink-0 hidden lg:flex">
+        <div class="px-md min-h-[56px] border-b border-outline-variant flex items-center gap-sm bg-surface shrink-0">
+          <div class="flex items-center gap-sm">
+            <span class="material-symbols-outlined text-primary">smart_toy</span>
+            <h2 class="font-h3 text-h3 font-semibold text-on-surface">AI Academic Assistant</h2>
+          </div>
+          <button id="new-chat-btn" type="button" class="ml-auto text-primary p-xs rounded-lg hover:bg-primary-fixed transition-colors" aria-label="Create new chat">
+            <span class="material-symbols-outlined">add_comment</span>
+          </button>
+        </div>
+        <div id="chat-list-container" class="max-h-36 overflow-y-auto p-xs border-b border-outline-variant bg-surface"></div>
+        <!-- Chat Messages Container - rendered by renderWorkspace() -->
+        <div id="chat-messages-container"
+          class="flex-1 overflow-y-auto p-md flex flex-col gap-md bg-surface-container-low">
+          <div class="flex flex-col gap-md">
+            <div class="flex flex-col gap-xs">
+              <span class="font-label-caps text-label-caps text-on-surface-variant font-bold">Denseless AI</span>
+              <div
+                class="bg-surface-container-high text-on-surface p-sm rounded-xl rounded-tl-none font-body-sm max-w-[85%]">
+                I've condensed the chapter on Neuroplasticity. I focused heavily on the distinction between structural
+                and functional aspects, as that usually appears on quizzes. Do you want me to explain Hebbian Theory in
+                simpler terms?
+              </div>
+            </div>
+
+            <div class="flex flex-col gap-xs items-end">
+              <span class="font-label-caps text-label-caps text-on-surface-variant font-bold">You</span>
+              <div class="bg-primary text-on-primary p-sm rounded-xl rounded-tr-none font-body-sm max-w-[85%]">
+                Yes please. Can you give me a real-world example of structural plasticity?
+              </div>
+            </div>
+
+            <div class="flex flex-col gap-xs">
+              <span class="font-label-caps text-label-caps text-on-surface-variant font-bold">Denseless AI</span>
+              <div
+                class="bg-surface-container-high text-on-surface p-sm rounded-xl rounded-tl-none font-body-sm max-w-[85%]">
+                Certainly. A classic example involves London taxi drivers. To get their license, they must memorize the
+                complex layout of...
+              </div>
+            </div>
+          </div>
+        </div>
+        <form id="desktop-ai-assistant-form" class="p-sm border-t border-outline-variant bg-surface shrink-0">
+          <div class="flex flex-col gap-xs">
+            <div class="flex items-center gap-xs bg-surface-container rounded-lg border border-outline-variant p-1">
+              <input id="desktop-ai-assistant-input"
+                class="flex-1 bg-transparent border-none outline-none font-body-sm px-sm py-xs text-on-surface placeholder:text-on-surface-variant"
+                placeholder="Ask a question based on the document" type="text">
+              <button type="submit" aria-label="Send question" class="bg-primary text-on-primary p-xs rounded-lg hover:opacity-90 transition-opacity">
+                <span class="material-symbols-outlined text-[20px]">send</span>
+              </button>
+            </div>
+          <p
+              class="font-label-caps text-[10px] text-on-surface-variant opacity-70 text-center uppercase tracking-wider">
+              Strictly answers from uploaded document</p>
+          </div>
+        </form>
+      </aside>
+    </div>
+
+    <!-- Mobile FAB for AI Assistant -->
+    <button id="mobile-ai-assistant-btn" aria-controls="mobile-ai-assistant-modal" aria-expanded="false"
+      class="lg:hidden fixed bottom-6 right-6 w-14 h-14 bg-primary text-on-primary rounded-full shadow-lg flex items-center justify-center z-[55] active:scale-90 transition-transform hover:bg-primary-container">
+      <span class="material-symbols-outlined text-3xl" style="font-variation-settings: 'FILL' 1;">auto_awesome</span>
+    </button>
+  </main>
+
+  <!-- Mobile AI Assistant Modal -->
+  <div id="mobile-ai-assistant-modal" class="lg:hidden fixed inset-0 z-[100] hidden items-end bg-black/50 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="mobile-ai-assistant-title">
+    <div class="w-full max-h-[85dvh] rounded-t-xl bg-surface-container-lowest shadow-xl flex flex-col overflow-hidden">
+      <div class="flex items-center justify-between px-md py-sm border-b border-outline-variant shrink-0">
+        <div class="flex items-center gap-sm">
+          <span class="material-symbols-outlined text-primary">smart_toy</span>
+          <h2 id="mobile-ai-assistant-title" class="font-h3 text-h3 font-semibold text-on-surface">AI Academic Assistant</h2>
+        </div>
+        <button id="close-mobile-ai-assistant-btn" type="button" aria-label="Close AI assistant" class="p-1 rounded-full text-on-surface-variant hover:bg-surface-container transition-colors">
+          <span class="material-symbols-outlined">close</span>
+        </button>
+      </div>
+      <div class="p-xs border-b border-outline-variant bg-surface">
+        <button id="mobile-new-chat-btn" type="button" class="w-full py-xs rounded-lg text-primary font-label-caps text-label-caps hover:bg-primary-fixed transition-colors">+ New Chat</button>
+        <div id="mobile-chat-list-container" class="max-h-24 overflow-y-auto"></div>
+      </div>
+      <div id="mobile-chat-messages-container" class="flex-1 overflow-y-auto p-md bg-surface-container-low"></div>
+      <form id="mobile-ai-assistant-form" class="p-sm border-t border-outline-variant bg-surface shrink-0">
+        <label for="mobile-ai-assistant-input" class="sr-only">Ask a question based on the document</label>
+        <div class="flex items-center gap-xs bg-surface-container rounded-lg border border-outline-variant p-1">
+          <input id="mobile-ai-assistant-input" class="flex-1 min-w-0 bg-transparent border-none outline-none font-body-sm px-sm py-xs text-on-surface placeholder:text-on-surface-variant" placeholder="Ask a question based on the document" type="text">
+          <button type="submit" aria-label="Send question" class="bg-primary text-on-primary p-xs rounded-lg hover:opacity-90 transition-opacity">
+            <span class="material-symbols-outlined text-[20px]">send</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // DENSELESS — WORKSPACE STATE ENGINE
+    // =========================================================================
+    // All mock data lives here. Replace sections marked
+    // "TODO: HOOK ENDPOINT HERE" with real async/await fetch calls.
+    // =========================================================================
+
+    const AppState = {
+
+      // -----------------------------------------------------------------------
+      // userProfile — identity & token balances
+      // TODO: HOOK ENDPOINT HERE FOR SUPABASE/FIREBASE
+      //   const { data } = await supabase.from('profiles').select('*').eq('id', userId).single();
+      //   AppState.userProfile = data;
+      // -----------------------------------------------------------------------
+      userProfile: {
+        username: 'Abubakar',
+        subscriptionPlan: 'Pro',
+        tokens: {
+          remaining: 1000000,
+          total: 1250000,
+        },
+      },
+
+      // -----------------------------------------------------------------------
+      // chatConversations — AI workspace thread histories
+      // TODO: HOOK ENDPOINT HERE FOR SUPABASE/FIREBASE
+      //   const { data } = await supabase.from('chat_threads').select('*').eq('user_id', userId);
+      //   AppState.chatConversations = data;
+      // -----------------------------------------------------------------------
+      chatConversations: [
+        {
+          id: 'thread_001',
+          title: 'Software Engineering — Chapter 4',
+          lastMessage: 'Can you explain Hebbian Theory in simpler terms?',
+          timestamp: '2 hours ago',
+          activeDocument: 'Software Engineering Fundamentals.pdf',
+          messages: [
+            { role: 'ai', text: "I've condensed the chapter on Neuroplasticity. I focused heavily on the distinction between structural and functional aspects, as that usually appears on quizzes. Do you want me to explain Hebbian Theory in simpler terms?" },
+            { role: 'user', text: 'Yes please. Can you give me a real-world example of structural plasticity?' },
+            { role: 'ai', text: 'Certainly. A classic example involves London taxi drivers. To get their license, they must memorize the complex layout of...' },
+          ],
+        },
+        {
+          id: 'thread_002',
+          title: 'Data Structures — Graph Theory',
+          lastMessage: "Explain Dijkstra's algorithm step by step.",
+          timestamp: 'Yesterday',
+          activeDocument: 'Data Structures & Algorithms.pdf',
+          messages: [
+            { role: 'user', text: "Explain Dijkstra's algorithm step by step." },
+            { role: 'ai', text: "Dijkstra's algorithm works by greedily selecting the nearest unvisited node and relaxing all its edges..." },
+          ],
+        },
+      ],
+
+      // Active thread index (points into chatConversations)
+      activeThreadIndex: 0,
+    };
+
+    // =========================================================================
+    // HELPER — format numbers
+    // =========================================================================
+    function formatNumber(n) {
+      return n.toLocaleString('en-US');
+    }
+
+    // =========================================================================
+    // renderWorkspace() — populates token badge and chat thread from AppState
+    // =========================================================================
+    function renderWorkspace() {
+      const { userProfile, chatConversations, activeThreadIndex } = AppState;
+      const activeThread = chatConversations[activeThreadIndex];
+
+      // --- Header Token Badge ---
+      // TODO: HOOK ENDPOINT HERE — replace AppState.userProfile.tokens with fetched data
+      const headerBadge = document.getElementById('header-token-badge');
+      if (headerBadge) {
+        headerBadge.textContent = `${formatNumber(userProfile.tokens.remaining)} Tokens Remaining`;
+      }
+
+      // --- Conversation list and message history ---
+      ['chat-list-container', 'mobile-chat-list-container'].forEach(listId => {
+        const chatList = document.getElementById(listId);
+        if (!chatList) return;
+
+        chatList.innerHTML = '';
+        chatConversations.forEach((conversation, index) => {
+          const button = document.createElement('button');
+          const isActive = index === activeThreadIndex;
+          button.type = 'button';
+          button.className = `w-full text-left px-sm py-xs rounded-lg font-body-sm transition-colors ${isActive ? 'bg-primary-fixed text-on-primary-fixed font-semibold' : 'text-on-surface hover:bg-surface-container'}`;
+          button.textContent = conversation.title;
+          button.addEventListener('click', () => {
+            AppState.activeThreadIndex = index;
+            renderWorkspace();
+          });
+          chatList.appendChild(button);
+        });
+      });
+
+      ['chat-messages-container', 'mobile-chat-messages-container'].forEach(containerId => {
+        const chatContainer = document.getElementById(containerId);
+        if (!chatContainer || !activeThread) return;
+        const inner = document.createElement('div');
+        inner.className = 'flex flex-col gap-md';
+
+        activeThread.messages.forEach(msg => {
+          const isAI = msg.role === 'ai';
+          const wrapper = document.createElement('div');
+          wrapper.className = `flex flex-col gap-xs${isAI ? '' : ' items-end'}`;
+
+          const label = document.createElement('span');
+          label.className = 'font-label-caps text-label-caps text-on-surface-variant font-bold';
+          label.textContent = isAI ? 'Denseless AI' : 'You';
+
+          const bubble = document.createElement('div');
+          bubble.className = isAI
+            ? 'bg-surface-container-high text-on-surface p-sm rounded-xl rounded-tl-none font-body-sm max-w-[85%]'
+            : 'bg-primary text-on-primary p-sm rounded-xl rounded-tr-none font-body-sm max-w-[85%]';
+          bubble.textContent = msg.text;
+
+          wrapper.appendChild(label);
+          wrapper.appendChild(bubble);
+          inner.appendChild(wrapper);
+        });
+
+        chatContainer.innerHTML = '';
+        chatContainer.appendChild(inner);
+        chatContainer.scrollTop = chatContainer.scrollHeight;
+      });
+    }
+
+    function createNewChat() {
+      AppState.chatConversations.unshift({
+        id: `thread_${Date.now()}`,
+        title: 'New academic consultation',
+        lastMessage: '',
+        timestamp: 'Just now',
+        activeDocument: 'Software Engineering Fundamentals.pdf',
+        messages: [{ role: 'ai', text: 'Hi! What would you like to understand from this document?' }],
+      });
+      AppState.activeThreadIndex = 0;
+      renderWorkspace();
+    }
+
+    function sendChatMessage(input) {
+      const prompt = input.value.trim();
+      if (!prompt) return;
+
+      const activeThread = AppState.chatConversations[AppState.activeThreadIndex];
+      activeThread.messages.push({ role: 'user', text: prompt });
+      activeThread.lastMessage = prompt;
+      activeThread.timestamp = 'Just now';
+      if (activeThread.title === 'New academic consultation') {
+        activeThread.title = prompt.length > 38 ? `${prompt.slice(0, 38)}…` : prompt;
+      }
+      activeThread.messages.push({
+        role: 'ai',
+        text: `Based on the current document, ${prompt.toLowerCase().replace(/[.?!]+$/, '')} relates to the key software engineering concepts shown in the study notes. I can break it down further or give an example.`,
+      });
+      input.value = '';
+      renderWorkspace();
+    }
+
+    // =========================================================================
+    // INIT — run render on DOMContentLoaded
+    // =========================================================================
+    document.addEventListener('DOMContentLoaded', () => {
+      renderWorkspace();
+
+      // Tab Toggling logic
+      const tabOriginal = document.getElementById('tab-original');
+      const tabCondensed = document.getElementById('tab-condensed');
+      const contentOriginal = document.getElementById('content-original');
+      const contentCondensed = document.getElementById('content-condensed');
+
+      if (tabOriginal && tabCondensed && contentOriginal && contentCondensed) {
+        tabOriginal.addEventListener('click', () => {
+          contentOriginal.classList.remove('hidden');
+          contentCondensed.classList.add('hidden');
+          
+          tabOriginal.className = "px-2 pb-4 pt-5 font-body-sm text-body-sm font-bold border-b-[3px] border-primary transition-colors text-primary";
+          tabCondensed.className = "px-2 pb-4 pt-5 font-body-sm text-body-sm font-bold transition-colors border-b-[3px] border-transparent hover:text-primary text-on-surface-variant";
+        });
+
+        tabCondensed.addEventListener('click', () => {
+          contentOriginal.classList.add('hidden');
+          contentCondensed.classList.remove('hidden');
+          
+          tabCondensed.className = "px-2 pb-4 pt-5 font-body-sm text-body-sm font-bold border-b-[3px] border-primary transition-colors text-primary";
+          tabOriginal.className = "px-2 pb-4 pt-5 font-body-sm text-body-sm font-bold transition-colors border-b-[3px] border-transparent hover:text-primary text-on-surface-variant";
+        });
+      }
+
+      // Desktop Sidebar Toggle
+      const sidebarToggle = document.getElementById('sidebar-toggle');
+      const desktopSidebar = document.getElementById('desktop-sidebar');
+
+      sidebarToggle.addEventListener('click', () => {
+        desktopSidebar.classList.toggle('sidebar-collapsed');
+        const icon = sidebarToggle.querySelector('.material-symbols-outlined');
+        icon.textContent = desktopSidebar.classList.contains('sidebar-collapsed')
+          ? 'chevron_right'
+          : 'chevron_left';
+      });
+
+      // Mobile Drawer Toggle
+      const mobileMenuTrigger = document.getElementById('mobile-menu-trigger');
+      const mobileDrawer = document.getElementById('mobile-drawer');
+      const mobileDrawerClose = document.getElementById('mobile-drawer-close');
+      const mobileDrawerOverlay = document.getElementById('mobile-drawer-overlay');
+
+      function openMobileDrawer() {
+        mobileDrawer.classList.add('open');
+        mobileDrawerOverlay.classList.add('open');
+        document.body.style.overflow = 'hidden';
+      }
+
+      function closeMobileDrawer() {
+        mobileDrawer.classList.remove('open');
+        mobileDrawerOverlay.classList.remove('open');
+        document.body.style.overflow = '';
+      }
+
+      mobileMenuTrigger.addEventListener('click', openMobileDrawer);
+      mobileDrawerClose.addEventListener('click', closeMobileDrawer);
+      mobileDrawerOverlay.addEventListener('click', closeMobileDrawer);
+
+      // Mobile AI Assistant modal
+      const mobileAiAssistantBtn = document.getElementById('mobile-ai-assistant-btn');
+      const mobileAiAssistantModal = document.getElementById('mobile-ai-assistant-modal');
+      const closeMobileAiAssistantBtn = document.getElementById('close-mobile-ai-assistant-btn');
+      const mobileAiAssistantInput = document.getElementById('mobile-ai-assistant-input');
+
+      function openMobileAiAssistant() {
+        mobileAiAssistantModal.classList.remove('hidden');
+        mobileAiAssistantModal.classList.add('flex');
+        mobileAiAssistantBtn.setAttribute('aria-expanded', 'true');
+        mobileAiAssistantInput.focus();
+      }
+
+      function closeMobileAiAssistant() {
+        mobileAiAssistantModal.classList.add('hidden');
+        mobileAiAssistantModal.classList.remove('flex');
+        mobileAiAssistantBtn.setAttribute('aria-expanded', 'false');
+        mobileAiAssistantBtn.focus();
+      }
+
+      mobileAiAssistantBtn.addEventListener('click', openMobileAiAssistant);
+      closeMobileAiAssistantBtn.addEventListener('click', closeMobileAiAssistant);
+      mobileAiAssistantModal.addEventListener('click', (event) => {
+        if (event.target === mobileAiAssistantModal) closeMobileAiAssistant();
+      });
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && !mobileAiAssistantModal.classList.contains('hidden')) {
+          closeMobileAiAssistant();
+        }
+      });
+
+      // Conversation selection, creation, and prompt submission
+      const newChatBtn = document.getElementById('new-chat-btn');
+      const mobileNewChatBtn = document.getElementById('mobile-new-chat-btn');
+      const desktopChatForm = document.getElementById('desktop-ai-assistant-form');
+      const mobileChatForm = document.getElementById('mobile-ai-assistant-form');
+      const desktopChatInput = document.getElementById('desktop-ai-assistant-input');
+
+      newChatBtn.addEventListener('click', createNewChat);
+      mobileNewChatBtn.addEventListener('click', createNewChat);
+      desktopChatForm.addEventListener('submit', (event) => {
+        event.preventDefault();
+        sendChatMessage(desktopChatInput);
+      });
+      mobileChatForm.addEventListener('submit', (event) => {
+        event.preventDefault();
+        sendChatMessage(mobileAiAssistantInput);
+      });
+    });
+  </script>
+</body>
+
+</html>
