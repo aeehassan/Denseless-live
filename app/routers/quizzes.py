@@ -82,13 +82,6 @@ def quiz_active_page(request: Request, current_user: dict = Depends(get_current_
     return templates.TemplateResponse(request, "quiz-active.html", {})
 
 
-@router.get("/quiz-submit", response_class=HTMLResponse)
-def quiz_submit_page(request: Request, current_user: dict = Depends(get_current_user)):
-    """
-    Renders the final-question / submit screen shell.
-    """
-    return templates.TemplateResponse(request, "quiz-submit.html", {})
-
 
 @router.get("/quiz-feedback", response_class=HTMLResponse)
 def quiz_feedback_page(

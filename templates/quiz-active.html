@@ -165,6 +165,23 @@
         border-color: var(--color-primary, #6750a4);
         background-color: rgba(103, 80, 164, 0.08);
       }
+      .toast {
+        pointer-events: auto;
+        max-width: 360px;
+        opacity: 0;
+        transform: translateY(8px);
+        transition:
+          opacity 0.2s ease,
+          transform 0.2s ease;
+      }
+      .toast.toast-visible {
+        opacity: 1;
+        transform: translateY(0);
+      }
+      textarea:disabled {
+        cursor: not-allowed;
+        opacity: 0.6;
+      }
     </style>
   </head>
   <body class="bg-background text-on-background min-h-screen flex">
@@ -300,6 +317,10 @@
           >
         </button>
       </footer>
+      <div
+        id="toast-container"
+        class="fixed bottom-6 right-6 z-50 flex flex-col gap-sm items-end pointer-events-none"
+      ></div>
     </main>
 
     <script>
@@ -317,7 +338,51 @@
         questions: [], // [{question_id, level, question}]
         currentQuestionIndex: 0,
         userAnswers: {}, // { [question_id]: string }
+        submitting: false,
       };
+
+      // ---- Toast helper -----------------------------------------------------------
+
+      function showToast(message, variant = "info", duration = 4000) {
+        const container = document.getElementById("toast-container");
+        if (!container) {
+          console.warn(
+            "Toast container missing, falling back to alert:",
+            message,
+          );
+          alert(message);
+          return;
+        }
+        const variantStyles = {
+          info: "bg-surface-container-lowest border-outline-variant text-on-surface",
+          error: "bg-error-container border-error/30 text-on-error-container",
+          success:
+            "bg-primary-container border-primary/30 text-on-primary-container",
+        };
+        const iconByVariant = {
+          info: "info",
+          error: "error",
+          success: "check_circle",
+        };
+
+        const toast = document.createElement("div");
+        toast.className = `toast border rounded-xl shadow-md px-md py-sm flex items-start gap-sm ${variantStyles[variant] || variantStyles.info}`;
+        toast.innerHTML = `
+    <span class="material-symbols-outlined text-[20px] shrink-0">${iconByVariant[variant] || iconByVariant.info}</span>
+    <span class="font-body-sm text-body-sm flex-1">${message}</span>
+    <button class="material-symbols-outlined text-[18px] opacity-60 hover:opacity-100 shrink-0" style="cursor:pointer;">close</button>
+  `;
+        const dismiss = () => {
+          toast.classList.remove("toast-visible");
+          setTimeout(() => toast.remove(), 200);
+        };
+        toast.querySelector("button").addEventListener("click", dismiss);
+        container.appendChild(toast);
+        requestAnimationFrame(() => toast.classList.add("toast-visible"));
+        if (duration > 0) setTimeout(dismiss, duration);
+      }
+
+      // ---- Session state -----------------------------------------------------------
 
       function loadFromSession() {
         const raw = sessionStorage.getItem("active_quiz");
@@ -340,12 +405,11 @@
           : 0;
 
         if (AppState.questions.length === 0) {
-          window.location.href = "quizzes.html";
+          window.location.href = "/quizzes/";
           return false;
         }
         return true;
       }
-
       function persistAnswer(questionId, value) {
         AppState.userAnswers[questionId] = value;
         sessionStorage.setItem(
@@ -358,11 +422,21 @@
         sessionStorage.setItem("quiz_active_index", String(index));
       }
 
+      function clearQuizSession() {
+        sessionStorage.removeItem("active_quiz");
+        sessionStorage.removeItem("quiz_answers");
+        sessionStorage.removeItem("quiz_active_index");
+      }
+
+      // ---- Render -----------------------------------------------------------------
+
       function renderActiveQuiz() {
-        const { questions, currentQuestionIndex, topicTitle } = AppState;
+        const { questions, currentQuestionIndex, topicTitle, submitting } =
+          AppState;
         const question = questions[currentQuestionIndex];
         const questionNumber = currentQuestionIndex + 1;
         const totalQuestions = questions.length;
+        const isLastQuestion = currentQuestionIndex === questions.length - 1;
 
         document.getElementById("quiz-header-title").textContent = topicTitle;
         document.getElementById("quiz-progress-label").textContent =
@@ -378,6 +452,30 @@
 
         document.getElementById("btn-previous").style.visibility =
           currentQuestionIndex === 0 ? "hidden" : "visible";
+        document.getElementById("btn-previous").disabled = submitting;
+
+        // Next/Finish button label + icon
+        const nextBtn = document.getElementById("btn-next");
+        const nextLabel = document.getElementById("btn-next-label");
+        const nextIcon = document.getElementById("btn-next-icon");
+
+        nextBtn.disabled = submitting;
+        nextBtn.className = `flex items-center gap-xs px-lg py-sm rounded-lg transition-colors shadow-sm ${
+          submitting
+            ? "bg-surface-container text-on-surface-variant cursor-not-allowed"
+            : "bg-primary text-on-primary hover:bg-on-primary-fixed-variant cursor-pointer"
+        }`;
+
+        if (submitting) {
+          nextLabel.textContent = "Submitting…";
+          nextIcon.textContent = "progress_activity";
+        } else if (isLastQuestion) {
+          nextLabel.textContent = "Finish and Submit";
+          nextIcon.textContent = "check_circle";
+        } else {
+          nextLabel.textContent = "Next";
+          nextIcon.textContent = "arrow_forward";
+        }
 
         // Backend only supports open-ended questions right now — always show the textarea.
         document.getElementById("options-container").classList.add("hidden");
@@ -388,9 +486,39 @@
 
         const textarea = document.getElementById("answer-input");
         textarea.value = AppState.userAnswers[question.question_id] || "";
+        textarea.disabled = submitting;
         textarea.oninput = () =>
           persistAnswer(question.question_id, textarea.value);
       }
+
+      // ---- Submit -------------------------------------------------------------------
+
+      async function submitQuiz() {
+        const answers = Object.entries(AppState.userAnswers).map(
+          ([question_id, student_answer]) => ({
+            question_id,
+            student_answer,
+          }),
+        );
+
+        const res = await fetch(`/quizzes/${AppState.quizId}/submit`, {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            quiz_phase: AppState.quizPhase,
+            answers,
+          }),
+        });
+
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || `Submit failed: ${res.status}`);
+        }
+        return res.json(); // QuizSubmitResponse
+      }
+
+      // ---- Init ---------------------------------------------------------------
 
       document.addEventListener("DOMContentLoaded", () => {
         if (!loadFromSession()) return;
@@ -404,16 +532,15 @@
                 "Are you sure you want to exit this quiz? Your progress will be lost.",
               )
             ) {
-              sessionStorage.removeItem("active_quiz");
-              sessionStorage.removeItem("quiz_answers");
-              sessionStorage.removeItem("quiz_active_index");
-              window.location.href = "quizzes.html";
+              clearQuizSession();
+              window.location.href = "/quizzes/";
             }
           });
 
         document
           .getElementById("btn-previous")
           .addEventListener("click", () => {
+            if (AppState.submitting) return;
             if (AppState.currentQuestionIndex > 0) {
               AppState.currentQuestionIndex--;
               persistIndex(AppState.currentQuestionIndex);
@@ -421,25 +548,47 @@
             }
           });
 
-        document.getElementById("btn-next").addEventListener("click", () => {
-          const textarea = document.getElementById("answer-input");
-          const currentQuestion =
-            AppState.questions[AppState.currentQuestionIndex];
-          persistAnswer(currentQuestion.question_id, textarea.value);
+        document
+          .getElementById("btn-next")
+          .addEventListener("click", async () => {
+            if (AppState.submitting) return;
 
-          const nextIndex = AppState.currentQuestionIndex + 1;
-          const isSecondToLast = nextIndex === AppState.questions.length - 1;
+            const textarea = document.getElementById("answer-input");
+            const currentQuestion =
+              AppState.questions[AppState.currentQuestionIndex];
+            persistAnswer(currentQuestion.question_id, textarea.value);
 
-          if (isSecondToLast) {
-            // Hand off to quiz-submit.html, which renders the final question.
-            persistIndex(nextIndex);
-            window.location.href = "/quizzes/quiz-submit";
-          } else if (nextIndex < AppState.questions.length) {
-            AppState.currentQuestionIndex = nextIndex;
-            persistIndex(nextIndex);
+            const isLastQuestion =
+              AppState.currentQuestionIndex === AppState.questions.length - 1;
+
+            if (!isLastQuestion) {
+              const nextIndex = AppState.currentQuestionIndex + 1;
+              AppState.currentQuestionIndex = nextIndex;
+              persistIndex(nextIndex);
+              renderActiveQuiz();
+              return;
+            }
+
+            // Last question — submit instead of advancing.
+            AppState.submitting = true;
             renderActiveQuiz();
-          }
-        });
+            try {
+              const result = await submitQuiz();
+              sessionStorage.setItem("quiz_result", JSON.stringify(result));
+              sessionStorage.setItem("quiz_id_for_feedback", AppState.quizId);
+              sessionStorage.setItem("quiz_topic_title", AppState.topicTitle);
+              clearQuizSession();
+              window.location.href = "/quizzes/quiz-feedback";
+            } catch (e) {
+              console.error(e);
+              showToast(
+                e.message || "Submission failed. Please try again.",
+                "error",
+              );
+              AppState.submitting = false;
+              renderActiveQuiz();
+            }
+          });
       });
     </script>
   </body>
