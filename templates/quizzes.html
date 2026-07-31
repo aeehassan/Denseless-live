@@ -227,6 +227,19 @@
         border-radius: 0.75rem;
         box-shadow: none;
       }
+      .toast {
+        pointer-events: auto;
+        max-width: 360px;
+        opacity: 0;
+        transform: translateY(8px);
+        transition:
+          opacity 0.2s ease,
+          transform 0.2s ease;
+      }
+      .toast.toast-visible {
+        opacity: 1;
+        transform: translateY(0);
+      }
     </style>
   </head>
   <body class="bg-background text-on-background font-body-md min-h-screen flex">
@@ -580,7 +593,7 @@
                   id="quiz-page-heading"
                   class="font-h1 text-h1 text-on-surface"
                 >
-                  Software Engineering Intro
+                  Topic
                 </h1>
                 <button
                   id="start-topic-quiz-btn"
@@ -591,6 +604,11 @@
                   >
                   Start Quiz
                 </button>
+                <!-- Toast container -->
+                <div
+                  id="toast-container"
+                  class="fixed bottom-6 right-6 z-50 flex flex-col gap-sm items-end pointer-events-none"
+                ></div>
               </header>
 
               <!-- Quiz Grid – rendered dynamically by renderQuizzes() -->
@@ -654,6 +672,53 @@
           throw new Error(err.detail || `Generate failed: ${res.status}`);
         }
         return res.json();
+      }
+
+      function showToast(message, variant = "info", duration = 4000) {
+        const container = document.getElementById("toast-container");
+        if (!container) {
+          console.warn(
+            "Toast container missing, falling back to alert:",
+            message,
+          );
+          alert(message);
+          return;
+        }
+
+        const variantStyles = {
+          info: "bg-surface-container-lowest border-outline-variant text-on-surface",
+          error: "bg-error-container border-error/30 text-on-error-container",
+          success:
+            "bg-primary-container border-primary/30 text-on-primary-container",
+        };
+        const iconByVariant = {
+          info: "info",
+          error: "error",
+          success: "check_circle",
+        };
+
+        const toast = document.createElement("div");
+        toast.className = `toast border rounded-xl shadow-md px-md py-sm flex items-start gap-sm ${
+          variantStyles[variant] || variantStyles.info
+        }`;
+        toast.innerHTML = `
+    <span class="material-symbols-outlined text-[20px] shrink-0">${iconByVariant[variant] || iconByVariant.info}</span>
+    <span class="font-body-sm text-body-sm flex-1">${message}</span>
+    <button class="material-symbols-outlined text-[18px] opacity-60 hover:opacity-100 shrink-0" style="cursor:pointer;">close</button>
+  `;
+
+        const dismiss = () => {
+          toast.classList.remove("toast-visible");
+          setTimeout(() => toast.remove(), 200);
+        };
+
+        toast.querySelector("button").addEventListener("click", dismiss);
+        container.appendChild(toast);
+
+        // Trigger transition on next frame
+        requestAnimationFrame(() => toast.classList.add("toast-visible"));
+
+        if (duration > 0) setTimeout(dismiss, duration);
       }
 
       // ---- Data loading -----------------------------------------------------------
@@ -774,20 +839,25 @@
                     result.status === "no_quiz_due" ||
                     result.status === "series_complete"
                   ) {
-                    alert(
+                    showToast(
                       result.message ||
                         "No quiz is due for this topic right now.",
+                      "info",
                     );
-                    renderQuizzes(); // restore button state
+                    renderQuizzes();
                   } else {
-                    // blocked / error
-                    alert(result.message || "Could not start this quiz.");
+                    showToast(
+                      result.message || "Could not start this quiz.",
+                      "error",
+                    );
                     renderQuizzes();
                   }
                 } catch (e) {
                   console.error(e);
-                  alert(
-                    "Something went wrong starting the quiz. Please try again.",
+                  showToast(
+                    e.message ||
+                      "Something went wrong starting the quiz. Please try again.",
+                    "error",
                   );
                   renderQuizzes();
                 }

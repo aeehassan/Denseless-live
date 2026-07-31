@@ -154,6 +154,19 @@
         scrollbar-width: none;
         -ms-overflow-style: none;
       }
+      .toast {
+        pointer-events: auto;
+        max-width: 360px;
+        opacity: 0;
+        transform: translateY(8px);
+        transition:
+          opacity 0.2s ease,
+          transform 0.2s ease;
+      }
+      .toast.toast-visible {
+        opacity: 1;
+        transform: translateY(0);
+      }
     </style>
   </head>
   <body class="bg-background text-on-background min-h-screen flex">
@@ -198,6 +211,11 @@
           <div class="h-full bg-primary rounded-full" style="width: 100%"></div>
         </div>
       </header>
+      <!-- Toast container -->
+      <div
+        id="toast-container"
+        class="fixed bottom-6 right-6 z-50 flex flex-col gap-sm items-end pointer-events-none"
+      ></div>
       <!-- Question Canvas -->
       <div class="flex-1 overflow-y-auto p-lg flex justify-center items-start">
         <!-- Question Container -->
@@ -334,6 +352,52 @@
           persistAnswer(question.question_id, textarea.value);
       }
 
+      function showToast(message, variant = "info", duration = 4000) {
+        const container = document.getElementById("toast-container");
+        if (!container) {
+          console.warn(
+            "Toast container missing, falling back to alert:",
+            message,
+          );
+          alert(message);
+          return;
+        }
+
+        const variantStyles = {
+          info: "bg-surface-container-lowest border-outline-variant text-on-surface",
+          error: "bg-error-container border-error/30 text-on-error-container",
+          success:
+            "bg-primary-container border-primary/30 text-on-primary-container",
+        };
+        const iconByVariant = {
+          info: "info",
+          error: "error",
+          success: "check_circle",
+        };
+
+        const toast = document.createElement("div");
+        toast.className = `toast border rounded-xl shadow-md px-md py-sm flex items-start gap-sm ${
+          variantStyles[variant] || variantStyles.info
+        }`;
+        toast.innerHTML = `
+    <span class="material-symbols-outlined text-[20px] shrink-0">${iconByVariant[variant] || iconByVariant.info}</span>
+    <span class="font-body-sm text-body-sm flex-1">${message}</span>
+    <button class="material-symbols-outlined text-[18px] opacity-60 hover:opacity-100 shrink-0" style="cursor:pointer;">close</button>
+  `;
+
+        const dismiss = () => {
+          toast.classList.remove("toast-visible");
+          setTimeout(() => toast.remove(), 200);
+        };
+
+        toast.querySelector("button").addEventListener("click", dismiss);
+        container.appendChild(toast);
+
+        // Trigger transition on next frame
+        requestAnimationFrame(() => toast.classList.add("toast-visible"));
+
+        if (duration > 0) setTimeout(dismiss, duration);
+      }
       async function submitQuiz() {
         const answers = Object.entries(AppState.userAnswers).map(
           ([question_id, student_answer]) => ({
@@ -400,7 +464,10 @@
               window.location.href = "/quizzes/quiz-feedback";
             } catch (e) {
               console.error(e);
-              alert(e.message || "Submission failed. Please try again.");
+              showToast(
+                e.message || "Submission failed. Please try again.",
+                "error",
+              );
               btn.disabled = false;
               btn.querySelector("span.font-label-caps").textContent =
                 "Finish and Submit";
