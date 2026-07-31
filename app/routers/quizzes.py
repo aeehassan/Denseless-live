@@ -82,7 +82,6 @@ def quiz_active_page(request: Request, current_user: dict = Depends(get_current_
     return templates.TemplateResponse(request, "quiz-active.html", {})
 
 
-
 @router.get("/quiz-feedback", response_class=HTMLResponse)
 def quiz_feedback_page(
     request: Request, current_user: dict = Depends(get_current_user)
@@ -217,6 +216,17 @@ def get_topic_quiz_cards(
             .order("gate_number")
             .execute()
         )
+        # ── 3b. Fetch this user+topic's quizzes so we can recover quiz_id ─────
+        # (topic_scores / revision_gates don't store quiz_id themselves)
+        quizzes_res = (
+            supabase.table("quizzes")
+            .select("id, phase, created_at")
+            .eq("user_id", user_id)
+            .eq("topic_id", str(topic_id))
+            .eq("status", "active")
+            .order("created_at")
+            .execute()
+        )
     except Exception as e:
         logger.error(f"Database error fetching scores/gates for st_id {st_id}: {e}")
         raise HTTPException(
@@ -224,16 +234,39 @@ def get_topic_quiz_cards(
             detail="Unable to retrieve quiz progress.",
         )
 
+    quizzes_data = quizzes_res.data or []
+
+    # Comprehension: one pretest quiz, one posttest quiz per topic
+    pretest_quiz_id = next(
+        (q["id"] for q in quizzes_data if q.get("phase") == "pre_test"), None
+    )
+    posttest_quiz_id = next(
+        (q["id"] for q in quizzes_data if q.get("phase") == "post_test"), None
+    )
+
+    # Retention: N revision quizzes, matched to gate_number in chronological order
+    revision_quizzes = sorted(
+        (q for q in quizzes_data if q.get("phase") not in ("pre_test", "post_test")),
+        key=lambda q: q["created_at"],
+    )
+    revision_quiz_id_by_gate = {
+        idx: q["id"] for idx, q in enumerate(revision_quizzes, start=1)
+    }
+
     # ── 4. UI Mapping Logic ───────────────────────────────────────────────────
     quiz_counter = 1
     retention_scores = {}
 
+    # Comprehension (Pre-Test / Post-Test)
     for score in scores_res.data or []:  # Defensive [] fallback added
         display_score = f"{score['score']:g} / 10"
 
         # -- Comprehension (Pre-Test & Post-Test) --
         if score["score_type"] == "comprehension":
             quiz_title = "Pre-Test" if score["attempt_number"] == 0 else "Post-Test"
+            resolved_quiz_id = (
+                pretest_quiz_id if score["attempt_number"] == 0 else posttest_quiz_id
+            )
 
             cards.append(
                 QuizCard(
@@ -243,6 +276,7 @@ def get_topic_quiz_cards(
                     status="completed",
                     score=display_score,
                     due_date=score["date"],
+                    quiz_id=resolved_quiz_id,  # ← was score.get("quiz_id")
                 )
             )
             quiz_counter += 1
@@ -252,7 +286,7 @@ def get_topic_quiz_cards(
             retention_scores[score["attempt_number"]] = display_score
 
     # Merge Retention Scores with Gates
-    for gate in gates_res.data or []:  # Defensive [] fallback added
+    for gate in gates_res.data or []:
         gate_number = gate["gate_number"]
         gate_score = retention_scores.get(gate_number)
 
@@ -264,6 +298,9 @@ def get_topic_quiz_cards(
                 status=gate["status"],
                 score=gate_score,
                 due_date=gate["scheduled_date"],
+                quiz_id=revision_quiz_id_by_gate.get(
+                    gate_number
+                ),  # ← was gate.get("quiz_id")
             )
         )
         quiz_counter += 1
@@ -627,15 +664,17 @@ def get_quiz_feedback(quiz_id: UUID, current_user: dict = Depends(get_current_us
         # 🛡️ GUARDRAIL ENFORCED: Pending State Pattern
         quiz_res = (
             supabase.table("quizzes")
-            .select("id, feedback")
+            .select("id, feedback, status")
             .eq("id", quiz_id_str)
             .eq("user_id", user_id)
-            .eq(
-                "status", "active"
-            )  # Prevent access to mid-generation or broken quizzes
             .execute()
         )
         if not quiz_res.data:
+            raise HTTPException(
+                status_code=404, detail="Quiz not found or unauthorized."
+            )
+
+        if quiz_res.data[0].get("status") == "pending":
             raise HTTPException(
                 status_code=404,
                 detail="Quiz not found, still generating, or unauthorized.",

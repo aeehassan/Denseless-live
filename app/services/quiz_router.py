@@ -535,6 +535,7 @@ def handle_quiz_request(
             topic      = topic_title, 
             weak_areas = weak_areas,
             quiz_id = quiz_id,
+            phase      = phase,
             store      = store,
             llm        = llm,
         )

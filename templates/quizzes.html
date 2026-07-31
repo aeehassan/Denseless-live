@@ -975,39 +975,55 @@
             const el = document.createElement("div");
             const isCompleted = card.status === "completed";
             const isAvailable = card.status === "available";
-            el.className =
-              "level-1-container p-md flex flex-row items-center gap-md hover:shadow-[0px_4px_20px_rgba(0,0,0,0.05)] transition-shadow group relative w-full";
+            const isClickable = isCompleted && !!card.quiz_id;
+
+            el.className = `level-1-container p-md flex flex-row items-center gap-md hover:shadow-[0px_4px_20px_rgba(0,0,0,0.05)] transition-shadow group relative w-full${
+              isClickable ? " cursor-pointer" : ""
+            }`;
 
             let badgeHtml = "";
             if (isCompleted) {
               badgeHtml = `
-                    <span class="inline-flex items-center gap-xs bg-surface-container text-on-surface-variant font-label-caps text-label-caps px-sm py-[4px] rounded-full w-fit">
-                      <span class="material-symbols-outlined text-primary" style="font-size:14px;">check_circle</span> Completed
-                    </span>
-                    <div class="font-body-md text-body-md font-semibold text-secondary flex items-center gap-xs">
-                      <span class="material-symbols-outlined" style="font-size:16px;">grade</span>
-                      ${card.score ?? "—"}
-                    </div>`;
+                <span class="inline-flex items-center gap-xs bg-surface-container text-on-surface-variant font-label-caps text-label-caps px-sm py-[4px] rounded-full w-fit">
+                  <span class="material-symbols-outlined text-primary" style="font-size:14px;">check_circle</span> Completed
+                </span>
+                <div class="font-body-md text-body-md font-semibold text-secondary flex items-center gap-xs">
+                  <span class="material-symbols-outlined" style="font-size:16px;">grade</span>
+                  ${card.score ?? "—"}
+                </div>`;
             } else if (isAvailable) {
               badgeHtml = `
-                    <span class="inline-flex items-center gap-xs bg-secondary-container text-on-secondary-container font-label-caps text-label-caps px-sm py-[4px] rounded-full w-fit group-hover:bg-primary-container transition-colors">
-                      <span class="material-symbols-outlined" style="font-size:14px;">radio_button_unchecked</span> Available
-                    </span>`;
+                <span class="inline-flex items-center gap-xs bg-secondary-container text-on-secondary-container font-label-caps text-label-caps px-sm py-[4px] rounded-full w-fit group-hover:bg-primary-container transition-colors">
+                  <span class="material-symbols-outlined" style="font-size:14px;">radio_button_unchecked</span> Available
+                </span>`;
             } else {
               badgeHtml = `
-                    <span class="inline-flex items-center gap-xs bg-secondary-container text-on-secondary-container font-label-caps text-label-caps px-sm py-[4px] rounded-full w-fit">
-                      <span class="material-symbols-outlined" style="font-size:14px;">radio_button_unchecked</span> Locked
-                    </span>`;
+              <span class="inline-flex items-center gap-xs bg-secondary-container text-on-secondary-container font-label-caps text-label-caps px-sm py-[4px] rounded-full w-fit">
+                <span class="material-symbols-outlined" style="font-size:14px;">radio_button_unchecked</span> Locked
+              </span>`;
             }
 
             el.innerHTML = `
-                  <div class="flex-grow">
-                    <h3 class="font-h3 text-h3 text-on-surface leading-tight">${card.title}</h3>
-                    <p class="font-body-sm text-body-sm text-on-surface-variant mt-xs">${card.name} · ${card.due_date ?? ""}</p>
-                  </div>
-                  <div class="flex flex-col items-end gap-sm shrink-0">
-                    ${badgeHtml}
-                  </div>`;
+              <div class="flex-grow">
+                <h3 class="font-h3 text-h3 text-on-surface leading-tight">${card.title}</h3>
+                <p class="font-body-sm text-body-sm text-on-surface-variant mt-xs">${card.name} · ${card.due_date ?? ""}</p>
+              </div>
+              <div class="flex flex-col items-end gap-sm shrink-0">
+                ${badgeHtml}
+              </div>`;
+
+            if (isClickable) {
+              el.addEventListener("click", () => {
+                sessionStorage.setItem("quiz_id_for_feedback", card.quiz_id);
+                sessionStorage.setItem(
+                  "quiz_topic_title",
+                  AppState.activeTopicTitle,
+                );
+                sessionStorage.removeItem("quiz_result");
+                window.location.href = "/quizzes/quiz-feedback";
+              });
+            }
+
             quizGrid.appendChild(el);
           });
         }

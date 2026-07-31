@@ -441,6 +441,7 @@ def _save_quiz_to_supabase(
     student_id: str,
     topic: str,
     quiz_id: str,  # 🛡️ GUARDRAIL ENFORCED: Accept the client-generated UUID
+    phase: str,
 ) -> str:
     """
     Persists the generated quiz directly to Supabase using the Pending State Pattern
@@ -477,13 +478,11 @@ def _save_quiz_to_supabase(
                 supabase.table("quizzes")
                 .insert(
                     {
-                        "id": quiz_id,  # 🛡️ Client-Generated UUID
+                        "id": quiz_id,
                         "user_id": student_id,
                         "topic_id": topic_id,
-                        "phase": quiz.get(
-                            "phase", "pre_test"
-                        ),  # Adjust key based on your dictionary structure
-                        "status": "pending",  # Hidden from standard read queries
+                        "phase": phase,  # ← use the passed-in value directly
+                        "status": "pending",
                     }
                 )
                 .execute()
@@ -719,6 +718,7 @@ def run_quiz_chain(
     topic: str,
     weak_areas: list[str],  # empty list = broad retrieval (pre-test / no history)
     quiz_id: str,
+    phase: str,
     store: SupabaseStore,
     llm: BaseChatModel,
 ) -> Any:
@@ -879,7 +879,7 @@ def run_quiz_chain(
     )
 
     # ── STEP 5: Save to Supabase ──────────────────────────────────────────────
-    quiz_id = _save_quiz_to_supabase(quiz, student_id, topic, quiz_id)
+    quiz_id = _save_quiz_to_supabase(quiz, student_id, topic, quiz_id, phase)
 
     # ── STEP 6: Return ────────────────────────────────────────────────────────
     return _SyntheticResponse(

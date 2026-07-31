@@ -23,6 +23,7 @@ class QuizCard(BaseModel):
     status: str  # "completed", "locked", "available"
     score: Optional[str] = None
     due_date: Optional[str] = None
+    quiz_id: Optional[str] = None
 
 class TopicQuizzesResponse(BaseModel):
     topic_title: str
