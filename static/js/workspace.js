@@ -10,6 +10,9 @@ console.log("Workspace.js: I'm working");
 
 function getTopicIdFromUrl() {
   const segments = window.location.pathname.split("/").filter(Boolean);
+  const last = segments[segments.length - 1];
+  // Bare /workspace (no topic segment) — nothing to parse.
+  if (last === "workspace") return null;
   return segments[segments.length - 1];
 }
 
@@ -38,12 +41,76 @@ const AppState = {
   // retry reuses the SAME message_id — this is what makes the backend's
   // idempotency guarantee actually hold end-to-end.
   failedMessage: null,
+  thinkingInterval: null,
 };
 
+function showToast(message, variant = "success") {
+  const container = document.getElementById("toast-container");
+  if (!container) return;
+
+  const toast = document.createElement("div");
+  const colors =
+    variant === "success"
+      ? "bg-green-600 text-white"
+      : "bg-error text-on-error";
+
+  toast.className = `${colors} px-md py-sm rounded-lg shadow-lg font-body-sm text-body-sm flex items-center gap-xs pointer-events-auto animate-fade-in`;
+  toast.innerHTML = `
+    <span class="material-symbols-outlined text-[18px]">${variant === "success" ? "check_circle" : "error"}</span>
+    <span>${message}</span>
+  `;
+
+  container.appendChild(toast);
+  setTimeout(() => {
+    toast.style.transition = "opacity 0.3s ease";
+    toast.style.opacity = "0";
+    setTimeout(() => toast.remove(), 300);
+  }, 3500);
+}
 // =========================================================================
 // API LAYER
 // =========================================================================
 
+async function fetchRefreshedPdfUrl(topicId, noteType) {
+  const res = await fetch(`${API_BASE}/${topicId}/pdf/${noteType}`, {
+    method: "GET",
+    credentials: "same-origin",
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to refresh ${noteType} PDF URL (${res.status})`);
+  }
+  return res.json(); // SignedURLResponse { note_type, signed_url, expires_in }
+}
+// Supabase signed URLs expire after 2 hours (SIGNED_URL_EXPIRY). Refresh
+// at the 100-minute mark (20-minute safety buffer) and every 100 minutes
+// after that, so a long study session never hits a dead iframe link.
+const PDF_REFRESH_INTERVAL_MS = 100 * 60 * 1000;
+
+async function refreshPdfTab(noteType, containerId) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+
+  const iframe = container.querySelector("iframe");
+  if (!iframe) return; // tab was never available — nothing to refresh
+
+  try {
+    const data = await fetchRefreshedPdfUrl(AppState.topicId, noteType);
+    iframe.src = `${data.signed_url}#toolbar=0`;
+    console.log(`[pdf-refresh] Refreshed ${noteType} PDF URL.`);
+  } catch (err) {
+    // Non-fatal: the old URL just keeps working until it actually expires.
+    // Logging only — surfacing this as a user-facing error would be noisy
+    // for something that self-heals on next refresh cycle.
+    console.error(`[pdf-refresh] Failed to refresh ${noteType} PDF URL:`, err);
+  }
+}
+
+function startPdfRefreshCycle() {
+  setInterval(() => {
+    refreshPdfTab("original", "content-original");
+    refreshPdfTab("condensed", "content-condensed");
+  }, PDF_REFRESH_INTERVAL_MS);
+}
 async function fetchConversations(topicId) {
   const res = await fetch(`${API_BASE}/${topicId}/conversations`, {
     method: "GET",
@@ -81,6 +148,26 @@ async function createNewChat(topicId, chatName) {
   throw new Error(`Failed to create chat (${res.status})`);
 }
 
+async function markNotesReviewedOnServer(topicId) {
+  const res = await fetch(`${API_BASE}/${topicId}/mark-notes-reviewed`, {
+    method: "PATCH",
+    credentials: "same-origin",
+  });
+  if (res.ok) return res.json(); // MarkReviewedResponse
+  if (res.status === 400) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.detail || "Condensed notes aren't ready yet.");
+  }
+  throw new Error(`Failed to mark notes as reviewed (${res.status})`);
+}
+async function deleteConversationOnServer(topicId, chatId) {
+  const res = await fetch(`${API_BASE}/${topicId}/conversations/${chatId}`, {
+    method: "DELETE",
+    credentials: "same-origin",
+  });
+  if (!res.ok) throw new Error(`Failed to delete conversation (${res.status})`);
+  return res.json(); // SuccessResponse
+}
 async function postMessageToServer(
   topicId,
   chatId,
@@ -165,6 +252,23 @@ function updateSourceToggleUI() {
   });
 }
 
+function startThinkingAnimation() {
+  stopThinkingAnimation(); // guard against a duplicate interval stacking up
+  let dots = 1;
+  AppState.thinkingInterval = setInterval(() => {
+    dots = (dots % 3) + 1; // cycles 1 -> 2 -> 3 -> 1...
+    document.querySelectorAll(".thinking-ellipsis-text").forEach((el) => {
+      el.textContent = "Thinking" + ".".repeat(dots);
+    });
+  }, 500);
+}
+
+function stopThinkingAnimation() {
+  if (AppState.thinkingInterval) {
+    clearInterval(AppState.thinkingInterval);
+    AppState.thinkingInterval = null;
+  }
+}
 function toggleSourceMode() {
   AppState.sourceMode =
     AppState.sourceMode === "condensed" ? "original" : "condensed";
@@ -254,7 +358,7 @@ function renderWorkspace() {
       const isActive = index === activeThreadIndex;
 
       container.className =
-        "border rounded-xl p-md shadow-sm cursor-pointer transition-all flex flex-col gap-1.5";
+        "relative border rounded-xl p-md shadow-sm cursor-pointer transition-all flex flex-col gap-1.5";
       container.classList.add(
         ...(isActive
           ? ["bg-primary-fixed", "border-primary", "text-on-primary-fixed"]
@@ -267,18 +371,57 @@ function renderWorkspace() {
       );
 
       container.innerHTML = `
-        <div class="flex items-start justify-between gap-xs">
-          <h3 class="font-body-md text-body-md font-bold truncate ${isActive ? "text-on-primary-fixed" : "text-on-surface"}">
-            ${conversation.name}
-          </h3>
-          ${isActive ? '<span class="min-w-[10px] min-h-[10px] rounded-full bg-primary mt-1 shrink-0"></span>' : ""}
+    <div class="flex items-start justify-between gap-xs">
+      <h3 class="font-body-md text-body-md font-bold truncate pr-lg ${isActive ? "text-on-primary-fixed" : "text-on-surface"}">
+        ${conversation.name}
+      </h3>
+      <div class="flex items-center gap-1 shrink-0 absolute top-2 right-2">
+        ${isActive ? '<span class="min-w-[10px] min-h-[10px] rounded-full bg-primary shrink-0"></span>' : ""}
+        <div class="relative">
+          <button
+            type="button"
+            class="convo-kebab-btn p-xs rounded-lg transition-colors ${isActive ? "text-on-primary-fixed hover:bg-black/10" : "text-on-surface-variant hover:bg-surface-container-high"}"
+            aria-label="Conversation options"
+            aria-haspopup="true"
+          >
+            <span class="material-symbols-outlined text-[18px]">more_vert</span>
+          </button>
+          <div class="convo-kebab-menu hidden absolute top-full right-0 mt-1 w-40 bg-surface border border-outline-variant rounded-lg shadow-lg z-20 overflow-hidden">
+            <button
+              type="button"
+              class="convo-delete-btn w-full flex items-center gap-xs px-sm py-sm hover:bg-surface-container transition-colors text-left text-error"
+            >
+              <span class="material-symbols-outlined text-[18px]">delete</span>
+              <span class="font-body-sm text-body-sm">Delete</span>
+            </button>
+          </div>
         </div>
-        <p class="text-[14px] font-medium tracking-wide ${isActive ? "text-on-primary-fixed opacity-70" : "text-on-surface-variant opacity-70"}">
-          ${formatRelativeTime(conversation.updated_at || conversation.created_at)} · ${conversation.turn_count || 0} message${conversation.turn_count === 1 ? "" : "s"}
-        </p>
-      `;
+      </div>
+    </div>
+    <p class="text-[14px] font-medium tracking-wide pr-lg ${isActive ? "text-on-primary-fixed opacity-70" : "text-on-surface-variant opacity-70"}">
+      ${formatRelativeTime(conversation.updated_at || conversation.created_at)} · ${conversation.turn_count || 0} message${conversation.turn_count === 1 ? "" : "s"}
+    </p>
+  `;
 
       container.addEventListener("click", () => openConversation(index));
+
+      const kebabBtn = container.querySelector(".convo-kebab-btn");
+      const kebabMenu = container.querySelector(".convo-kebab-menu");
+      kebabBtn.addEventListener("click", (e) => {
+        e.stopPropagation(); // don't trigger openConversation
+        document.querySelectorAll(".convo-kebab-menu").forEach((m) => {
+          if (m !== kebabMenu) m.classList.add("hidden");
+        });
+        kebabMenu.classList.toggle("hidden");
+      });
+
+      const deleteBtn = container.querySelector(".convo-delete-btn");
+      deleteBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        kebabMenu.classList.add("hidden");
+        handleDeleteConversation(conversation.id, index);
+      });
+
       chatList.appendChild(container);
     });
   });
@@ -327,11 +470,11 @@ function renderWorkspace() {
           const typing = document.createElement("div");
           typing.className = "flex flex-col gap-xs";
           typing.innerHTML = `
-          <span class="font-label-caps text-label-caps text-on-surface-variant font-bold">Denseless AI</span>
-          <div class="bg-surface-container-high text-on-surface-variant p-sm rounded-xl rounded-tl-none font-body-sm max-w-[85%] italic">
-            Thinking…
-          </div>
-        `;
+    <span class="font-label-caps text-label-caps text-on-surface-variant font-bold">Denseless AI</span>
+    <div class="bg-surface-container-high text-on-surface-variant p-sm rounded-xl rounded-tl-none font-body-sm max-w-[85%] italic">
+      <span class="thinking-ellipsis-text">Thinking.</span>
+    </div>
+  `;
           inner.appendChild(typing);
         }
 
@@ -441,6 +584,36 @@ async function openConversation(index) {
   renderWorkspace();
 }
 
+async function handleDeleteConversation(chatId, index) {
+  const confirmed = window.confirm(
+    "Delete this conversation? This can't be undone.",
+  );
+  if (!confirmed) return;
+
+  try {
+    await deleteConversationOnServer(AppState.topicId, chatId);
+
+    const wasActive = AppState.activeThreadIndex === index;
+    AppState.chatConversations.splice(index, 1);
+
+    if (wasActive) {
+      AppState.activeThreadIndex = null;
+      AppState.activeView = "HISTORY";
+    } else if (
+      AppState.activeThreadIndex !== null &&
+      AppState.activeThreadIndex > index
+    ) {
+      // shift the active index down since an earlier item was removed
+      AppState.activeThreadIndex -= 1;
+    }
+
+    renderWorkspace();
+  } catch (err) {
+    console.error("Failed to delete conversation:", err);
+    alert("Couldn't delete the conversation. Please try again.");
+  }
+}
+
 // =========================================================================
 // MESSAGING
 // =========================================================================
@@ -472,6 +645,7 @@ async function sendChatMessage(input) {
   AppState.isSending = true;
   AppState.failedMessage = null;
   renderWorkspace();
+  startThinkingAnimation();
 
   try {
     const data = await postMessageToServer(
@@ -514,6 +688,7 @@ async function sendChatMessage(input) {
       console.error("Message send failed, retry available:", err);
     }
   } finally {
+    stopThinkingAnimation();
     AppState.isSending = false;
     renderWorkspace();
   }
@@ -528,6 +703,7 @@ async function retryFailedMessage() {
   AppState.isSending = true;
   AppState.failedMessage = null;
   renderWorkspace();
+  startThinkingAnimation();
 
   try {
     const data = await postMessageToServer(
@@ -554,6 +730,7 @@ async function retryFailedMessage() {
       console.error("Retry failed again:", err);
     }
   } finally {
+    stopThinkingAnimation();
     AppState.isSending = false;
     renderWorkspace();
   }
@@ -567,21 +744,25 @@ document.addEventListener("DOMContentLoaded", async () => {
   updateSourceToggleUI();
   renderWorkspace();
 
-  try {
-    const conversations = await fetchConversations(AppState.topicId);
-    AppState.chatConversations = conversations.map((c) => ({
-      id: c.id,
-      name: c.name,
-      turn_count: c.turn_count,
-      created_at: c.created_at,
-      updated_at: c.updated_at,
-      // messages loaded lazily when opened
-    }));
-  } catch (err) {
-    console.error("Failed to load conversation list:", err);
-    AppState.conversationsLoadError = true;
+  if (AppState.topicId) {
+    startPdfRefreshCycle();
+
+    try {
+      const conversations = await fetchConversations(AppState.topicId);
+      AppState.chatConversations = conversations.map((c) => ({
+        id: c.id,
+        name: c.name,
+        turn_count: c.turn_count,
+        created_at: c.created_at,
+        updated_at: c.updated_at,
+        // messages loaded lazily when opened
+      }));
+    } catch (err) {
+      console.error("Failed to load conversation list:", err);
+      AppState.conversationsLoadError = true;
+    }
+    renderWorkspace();
   }
-  renderWorkspace();
 
   // --- Tab toggling (unchanged) ---
   const tabOriginal = document.getElementById("tab-original");
@@ -609,6 +790,31 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   }
 
+  // marks reviewed btn
+  const markReviewedBtn = document.getElementById("mark-reviewed-btn");
+  if (markReviewedBtn) {
+    markReviewedBtn.addEventListener("click", async () => {
+      const confirmed = window.confirm(
+        "Are you sure you've read this topic's notes completely?",
+      );
+      if (!confirmed) return;
+
+      markReviewedBtn.disabled = true;
+      try {
+        await markNotesReviewedOnServer(AppState.topicId);
+        showToast("You can now proceed to take a quiz.", "success");
+      } catch (err) {
+        console.error("Failed to mark notes as reviewed:", err);
+        showToast(
+          err.message || "Something went wrong. Please try again.",
+          "error",
+        );
+      } finally {
+        markReviewedBtn.disabled = false;
+      }
+    });
+  }
+
   // --- Mobile modal open/close (unchanged) ---
   const mobileAiAssistantBtn = document.getElementById(
     "mobile-ai-assistant-btn",
@@ -624,6 +830,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     mobileAiAssistantModal.classList.remove("hidden");
     mobileAiAssistantModal.classList.add("flex");
     mobileAiAssistantBtn.setAttribute("aria-expanded", "true");
+
+    if (!AppState.topicId) return;
+
     renderWorkspace();
     const focusTarget =
       AppState.activeView === "CHAT"
@@ -745,6 +954,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   document.addEventListener("click", () => {
     document
       .querySelectorAll(".source-toggle-menu")
+      .forEach((m) => m.classList.add("hidden"));
+    document
+      .querySelectorAll(".convo-kebab-menu")
       .forEach((m) => m.classList.add("hidden"));
   });
 });
