@@ -1,704 +1,952 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en" class="light">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Denseless - Quizzes</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      darkMode: "class",
-      theme: {
-        extend: {
-          colors: {
-            "on-surface-variant": "#494551",
-            "tertiary-fixed-dim": "#e7c365",
-            "error-container": "#ffdad6",
-            "surface-container-high": "#ebe6ee",
-            "on-primary-fixed": "#22005d",
-            "on-tertiary-fixed": "#241a00",
-            background: "#fdf8ff",
-            "on-error-container": "#93000a",
-            "secondary-container": "#e0d4fd",
-            "primary-fixed": "#e9ddff",
-            "secondary-fixed-dim": "#cdc0e8",
-            "inverse-on-surface": "#f4eff7",
-            "surface-variant": "#e6e1e9",
-            "surface-container": "#f1ecf4",
-            tertiary: "#765b00",
-            "surface-container-lowest": "#ffffff",
-            "surface-tint": "#6750a4",
-            "primary-fixed-dim": "#cfbdff",
-            "outline-variant": "#cbc4d2",
-            primary: "#4f388a",
-            "tertiary-fixed": "#ffdf93",
-            "on-secondary-fixed-variant": "#4a4263",
-            "on-background": "#1c1b20",
-            "surface-dim": "#ddd8e0",
-            "on-primary-container": "#e0d2ff",
-            surface: "#fdf8ff",
-            "surface-container-low": "#f7f2fa",
-            "on-tertiary-fixed-variant": "#594400",
-            outline: "#7a7582",
-            "on-secondary": "#ffffff",
-            "on-tertiary": "#ffffff",
-            "tertiary-container": "#c9a74d",
-            "secondary-fixed": "#e8ddff",
-            "on-tertiary-container": "#503d00",
-            error: "#ba1a1a",
-            "primary-container": "#6750a4",
-            "on-error": "#ffffff",
-            "on-secondary-container": "#635a7c",
-            "inverse-surface": "#312f35",
-            secondary: "#63597c",
-            "inverse-primary": "#cfbdff",
-            "on-primary-fixed-variant": "#4e378a",
-            "surface-bright": "#fdf8ff",
-            "on-secondary-fixed": "#1e1635",
-            "surface-container-highest": "#e6e1e9",
-            "on-surface": "#1c1b20",
-            "on-primary": "#ffffff"
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Denseless - Quizzes</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = {
+        darkMode: "class",
+        theme: {
+          extend: {
+            colors: {
+              "on-surface-variant": "#494551",
+              "tertiary-fixed-dim": "#e7c365",
+              "error-container": "#ffdad6",
+              "surface-container-high": "#ebe6ee",
+              "on-primary-fixed": "#22005d",
+              "on-tertiary-fixed": "#241a00",
+              background: "#fdf8ff",
+              "on-error-container": "#93000a",
+              "secondary-container": "#e0d4fd",
+              "primary-fixed": "#e9ddff",
+              "secondary-fixed-dim": "#cdc0e8",
+              "inverse-on-surface": "#f4eff7",
+              "surface-variant": "#e6e1e9",
+              "surface-container": "#f1ecf4",
+              tertiary: "#765b00",
+              "surface-container-lowest": "#ffffff",
+              "surface-tint": "#6750a4",
+              "primary-fixed-dim": "#cfbdff",
+              "outline-variant": "#cbc4d2",
+              primary: "#4f388a",
+              "tertiary-fixed": "#ffdf93",
+              "on-secondary-fixed-variant": "#4a4263",
+              "on-background": "#1c1b20",
+              "surface-dim": "#ddd8e0",
+              "on-primary-container": "#e0d2ff",
+              surface: "#fdf8ff",
+              "surface-container-low": "#f7f2fa",
+              "on-tertiary-fixed-variant": "#594400",
+              outline: "#7a7582",
+              "on-secondary": "#ffffff",
+              "on-tertiary": "#ffffff",
+              "tertiary-container": "#c9a74d",
+              "secondary-fixed": "#e8ddff",
+              "on-tertiary-container": "#503d00",
+              error: "#ba1a1a",
+              "primary-container": "#6750a4",
+              "on-error": "#ffffff",
+              "on-secondary-container": "#635a7c",
+              "inverse-surface": "#312f35",
+              secondary: "#63597c",
+              "inverse-primary": "#cfbdff",
+              "on-primary-fixed-variant": "#4e378a",
+              "surface-bright": "#fdf8ff",
+              "on-secondary-fixed": "#1e1635",
+              "surface-container-highest": "#e6e1e9",
+              "on-surface": "#1c1b20",
+              "on-primary": "#ffffff",
+            },
+            borderRadius: {
+              DEFAULT: "0.125rem",
+              lg: "0.25rem",
+              xl: "0.5rem",
+              full: "0.75rem",
+            },
+            spacing: {
+              xl: "80px",
+              base: "4px",
+              margin: "40px",
+              md: "24px",
+              sm: "16px",
+              gutter: "24px",
+              xs: "8px",
+              lg: "48px",
+            },
+            fontFamily: {
+              "body-lg": ["Roboto"],
+              h2: ["Inter"],
+              "body-md": ["Roboto"],
+              h1: ["Inter"],
+              "body-sm": ["Roboto"],
+              "label-caps": ["Nunito"],
+              h3: ["Inter"],
+            },
+            fontSize: {
+              "label-caps": [
+                "12px",
+                { lineHeight: "1", letterSpacing: "0.05em", fontWeight: "600" },
+              ],
+              "body-md": [
+                "16px",
+                { lineHeight: "1.6", letterSpacing: "0", fontWeight: "400" },
+              ],
+              "body-lg": [
+                "18px",
+                { lineHeight: "1.6", letterSpacing: "0", fontWeight: "400" },
+              ],
+              h3: [
+                "24px",
+                { lineHeight: "1.4", letterSpacing: "0", fontWeight: "600" },
+              ],
+              h1: [
+                "40px",
+                {
+                  lineHeight: "1.2",
+                  letterSpacing: "-0.02em",
+                  fontWeight: "700",
+                },
+              ],
+              h2: [
+                "32px",
+                {
+                  lineHeight: "1.3",
+                  letterSpacing: "-0.01em",
+                  fontWeight: "600",
+                },
+              ],
+              "body-sm": [
+                "14px",
+                { lineHeight: "1.5", letterSpacing: "0", fontWeight: "400" },
+              ],
+            },
           },
-          borderRadius: {
-            DEFAULT: "0.125rem",
-            lg: "0.25rem",
-            xl: "0.5rem",
-            full: "0.75rem"
-          },
-          spacing: {
-            xl: "80px",
-            base: "4px",
-            margin: "40px",
-            md: "24px",
-            sm: "16px",
-            gutter: "24px",
-            xs: "8px",
-            lg: "48px"
-          },
-          fontFamily: {
-            "body-lg": ["Roboto"],
-            h2: ["Inter"],
-            "body-md": ["Roboto"],
-            h1: ["Inter"],
-            "body-sm": ["Roboto"],
-            "label-caps": ["Nunito"],
-            h3: ["Inter"]
-          },
-          fontSize: {
-            "label-caps": ["12px", { lineHeight: "1", letterSpacing: "0.05em", fontWeight: "600" }],
-            "body-md": ["16px", { lineHeight: "1.6", letterSpacing: "0", fontWeight: "400" }],
-            "body-lg": ["18px", { lineHeight: "1.6", letterSpacing: "0", fontWeight: "400" }],
-            h3: ["24px", { lineHeight: "1.4", letterSpacing: "0", fontWeight: "600" }],
-            h1: ["40px", { lineHeight: "1.2", letterSpacing: "-0.02em", fontWeight: "700" }],
-            h2: ["32px", { lineHeight: "1.3", letterSpacing: "-0.01em", fontWeight: "600" }],
-            "body-sm": ["14px", { lineHeight: "1.5", letterSpacing: "0", fontWeight: "400" }]
+        },
+      };
+    </script>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto:wght@400;500;700&family=Nunito:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      .material-symbols-outlined {
+        font-variation-settings:
+          "FILL" 0,
+          "wght" 400,
+          "GRAD" 0,
+          "opsz" 24;
+      }
+
+      ::-webkit-scrollbar {
+        display: none;
+      }
+      html,
+      body,
+      .scrollable-container,
+      .overflow-y-auto,
+      .overflow-x-auto {
+        scrollbar-width: none;
+        -ms-overflow-style: none;
+      }
+
+      /* Desktop Sidebar Collapse Styles */
+      .sidebar-collapsed {
+        width: 72px !important;
+      }
+
+      .sidebar-collapsed .nav-text {
+        display: none !important;
+      }
+
+      .sidebar-collapsed .nav-label-content {
+        display: none !important;
+      }
+
+      .sidebar-collapsed .px-md.mb-md .flex.items-center.gap-xs {
+        flex-direction: column;
+        gap: 16px;
+      }
+
+      .sidebar-collapsed a,
+      .sidebar-collapsed button {
+        justify-content: center !important;
+        padding-left: 0 !important;
+        padding-right: 0 !important;
+      }
+
+      .sidebar-collapsed .px-md,
+      .sidebar-collapsed .px-sm {
+        padding-left: 0.5rem !important;
+        padding-right: 0.5rem !important;
+      }
+
+      .sidebar-collapsed li {
+        padding-left: 0.5rem !important;
+        padding-right: 0.5rem !important;
+      }
+
+      .sidebar-collapsed .border-l-4 {
+        border-left-width: 4px !important;
+        border-radius: 0.25rem !important;
+        margin-left: 0 !important;
+      }
+
+      /* Mobile Drawer Styles */
+      .mobile-drawer {
+        transform: translateX(-100%);
+        transition: transform 0.3s ease-in-out;
+      }
+
+      .mobile-drawer.open {
+        transform: translateX(0);
+      }
+
+      .mobile-drawer-overlay {
+        opacity: 0;
+        visibility: hidden;
+        transition:
+          opacity 0.3s ease-in-out,
+          visibility 0.3s ease-in-out;
+      }
+
+      .mobile-drawer-overlay.open {
+        opacity: 1;
+        visibility: visible;
+      }
+
+      /* Level 1 Container Depth */
+      .level-1-container {
+        border: 1px solid #cbc4d2;
+        background-color: #ffffff;
+        border-radius: 0.75rem;
+        box-shadow: none;
+      }
+    </style>
+  </head>
+  <body class="bg-background text-on-background font-body-md min-h-screen flex">
+    <!-- Desktop Sidebar (hidden on mobile) -->
+    <nav
+      id="desktop-sidebar"
+      class="hidden md:flex flex-col h-screen w-64 py-md gap-sm bg-surface-container-low border-r border-outline-variant shrink-0 z-50 sticky top-0 transition-all duration-300"
+    >
+      <!-- Logo Section -->
+      <div class="px-md mb-md">
+        <div class="flex items-center gap-xs flex-row-reverse justify-between">
+          <button
+            id="sidebar-toggle"
+            class="p-1 hover:bg-surface-container rounded-full text-on-surface-variant transition-transform"
+          >
+            <span class="material-symbols-outlined text-[20px]"
+              >chevron_left</span
+            >
+          </button>
+          <span
+            class="material-symbols-outlined text-primary text-[32px]"
+            style="font-variation-settings: &quot;FILL&quot; 1"
+            >auto_stories</span
+          >
+          <div class="flex flex-col nav-label-content">
+            <span class="font-h3 text-h3 font-semibold text-primary"
+              >Denseless</span
+            >
+            <span
+              class="font-label-caps text-label-caps text-on-surface-variant"
+              >Academic Assistant</span
+            >
+          </div>
+        </div>
+      </div>
+
+      <!-- Navigation Links -->
+      <div class="flex-1 flex flex-col gap-base px-xs overflow-y-auto">
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+          href="/dashboard"
+        >
+          <span class="material-symbols-outlined">dashboard</span>
+          <span class="font-label-caps text-label-caps nav-text"
+            >Dashboard</span
+          >
+        </a>
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+          href="/library/courses"
+        >
+          <span class="material-symbols-outlined">library_books</span>
+          <span class="font-label-caps text-label-caps nav-text">Library</span>
+        </a>
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg transition-all text-on-surface-variant"
+          href="/workspace"
+        >
+          <span
+            class="material-symbols-outlined"
+            style="font-variation-settings: &quot;FILL&quot; 1"
+            >auto_awesome</span
+          >
+          <span class="font-label-caps text-label-caps nav-text"
+            >AI Workspace</span
+          >
+        </a>
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg text-primary font-bold border-l-4 border-primary bg-surface-container-high"
+          href="/quizzes"
+        >
+          <span class="material-symbols-outlined">quiz</span>
+          <span class="font-label-caps text-label-caps nav-text">Quizzes</span>
+        </a>
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+          href="/analytics"
+        >
+          <span class="material-symbols-outlined">insights</span>
+          <span class="font-label-caps text-label-caps nav-text"
+            >Analytics</span
+          >
+        </a>
+      </div>
+
+      <!-- Bottom Navigation -->
+      <div
+        class="mt-auto flex flex-col gap-base px-xs border-t border-outline-variant pt-sm"
+      >
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+          href="#"
+        >
+          <span class="material-symbols-outlined">settings</span>
+          <span class="font-label-caps text-label-caps nav-text">Settings</span>
+        </a>
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+          href="#"
+        >
+          <span class="material-symbols-outlined">help</span>
+          <span class="font-label-caps text-label-caps nav-text">Help</span>
+        </a>
+        <a
+          class="logout-btn flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+          href="#"
+        >
+          <span class="material-symbols-outlined">logout</span>
+          <span class="font-label-caps text-label-caps nav-text">Logout</span>
+        </a>
+      </div>
+    </nav>
+
+    <!-- Mobile Drawer Overlay -->
+    <div
+      id="mobile-drawer-overlay"
+      class="mobile-drawer-overlay fixed inset-0 bg-black/50 z-40 md:hidden"
+    ></div>
+
+    <!-- Mobile Drawer -->
+    <nav
+      id="mobile-drawer"
+      class="mobile-drawer fixed top-0 left-0 h-full w-72 bg-surface-container-low border-r border-outline-variant z-50 md:hidden flex flex-col"
+    >
+      <!-- Mobile Drawer Header -->
+      <div class="px-md py-md border-b border-outline-variant">
+        <div class="flex items-center justify-end">
+          <div class="hidden flex items-center gap-xs">
+            <span
+              class="material-symbols-outlined text-primary text-[32px]"
+              style="font-variation-settings: &quot;FILL&quot; 1"
+              >auto_stories</span
+            >
+            <div class="flex flex-col">
+              <span class="font-h1 text-h1 font-semibold text-primary"
+                >Denseless</span
+              >
+              <span
+                class="font-label-caps text-label-caps text-on-surface-variant"
+                >Academic Assistant</span
+              >
+            </div>
+          </div>
+          <button
+            id="mobile-drawer-close"
+            class="p-1 hover:bg-surface-container rounded-full text-on-surface-variant transition-transform"
+          >
+            <span class="material-symbols-outlined text-[20px]">close</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Mobile Navigation Links -->
+      <div class="flex-1 flex flex-col gap-base px-xs overflow-y-auto py-md">
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+          href="/dashboard"
+        >
+          <span class="material-symbols-outlined">dashboard</span>
+          <span class="font-label-caps text-label-caps">Dashboard</span>
+        </a>
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+          href="/library/courses"
+        >
+          <span class="material-symbols-outlined">library_books</span>
+          <span class="font-label-caps text-label-caps">Library</span>
+        </a>
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg transition-all text-on-surface-variant"
+          href="/workspace"
+        >
+          <span
+            class="material-symbols-outlined"
+            style="font-variation-settings: &quot;FILL&quot; 1"
+            >auto_awesome</span
+          >
+          <span class="font-label-caps text-label-caps">AI Workspace</span>
+        </a>
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg text-primary font-bold border-l-4 border-primary bg-surface-container-high"
+          href="/quizzes"
+        >
+          <span class="material-symbols-outlined">quiz</span>
+          <span class="font-label-caps text-label-caps">Quizzes</span>
+        </a>
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+          href="/analytics"
+        >
+          <span class="material-symbols-outlined">insights</span>
+          <span class="font-label-caps text-label-caps">Analytics</span>
+        </a>
+      </div>
+
+      <!-- Mobile Bottom Navigation -->
+      <div
+        class="mt-auto flex flex-col gap-base px-xs border-t border-outline-variant pt-sm pb-md"
+      >
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+          href="#"
+        >
+          <span class="material-symbols-outlined">settings</span>
+          <span class="font-label-caps text-label-caps">Settings</span>
+        </a>
+        <a
+          class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+          href="#"
+        >
+          <span class="material-symbols-outlined">help</span>
+          <span class="font-label-caps text-label-caps">Help</span>
+        </a>
+        <a
+          class="logout-btn flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
+          href="#"
+        >
+          <span class="material-symbols-outlined">logout</span>
+          <span class="font-label-caps text-label-caps">Logout</span>
+        </a>
+      </div>
+    </nav>
+
+    <!-- Main Content Area -->
+    <main class="flex-grow relative min-h-screen flex-1 flex">
+      <!-- Secondary Vertical Navigation (Study Topics) - hidden on mobile -->
+      <aside
+        class="hidden md:flex w-72 bg-surface border-r border-outline-variant flex-col h-full shrink-0 z-0"
+      >
+        <div class="p-md border-b border-outline-variant shrink-0">
+          <h2 class="font-h3 text-h3 text-on-surface">Study Topics</h2>
+          <p
+            class="font-body-sm text-body-sm text-on-surface-variant mt-xs mb-sm"
+          >
+            Choose a course to view its topics.
+          </p>
+          <label for="course-filter" class="sr-only"
+            >Filter study topics by course</label
+          >
+          <select
+            id="course-filter"
+            class="w-full bg-surface-container-lowest border border-outline-variant rounded-lg px-sm py-xs font-body-sm text-body-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary"
+          >
+            <!-- Populated dynamically -->
+          </select>
+        </div>
+        <!-- Topics sidebar list – rendered by renderQuizzes() -->
+        <div
+          id="topic-sidebar-list"
+          class="flex-grow overflow-y-auto p-sm flex flex-col gap-xs"
+        >
+          <!-- Populated dynamically -->
+        </div>
+      </aside>
+
+      <!-- Main Quiz Content -->
+      <div class="flex-1 flex flex-col overflow-hidden">
+        <!-- Top App Bar -->
+        <header
+          class="bg-surface-container-lowest border-b border-outline-variant top-0 z-30 flex justify-between items-center px-md h-16 w-full sticky"
+        >
+          <div class="flex items-center gap-md">
+            <!-- Mobile Menu Trigger -->
+            <button
+              id="mobile-menu-trigger"
+              class="md:hidden text-on-surface-variant hover:text-on-surface"
+            >
+              <span class="material-symbols-outlined">menu</span>
+            </button>
+            <!-- Mobile Logo (visible only on mobile) -->
+            <div class="md:hidden flex items-center gap-xs">
+              <span
+                class="material-symbols-outlined text-primary text-[24px]"
+                style="font-variation-settings: &quot;FILL&quot; 1"
+                >auto_stories</span
+              >
+              <span class="font-h3 text-h3 font-bold text-primary"
+                >Denseless</span
+              >
+            </div>
+          </div>
+          <div class="flex items-center gap-md">
+            <!-- Token Badge (hidden on mobile) -->
+            <div
+              class="hidden sm:flex items-center gap-xs text-primary font-body-sm text-body-sm bg-primary-container/10 px-sm py-xs rounded-full"
+            >
+              <span class="material-symbols-outlined text-[16px]">toll</span>
+              <span id="header-token-badge"
+                >{{ "{:,}".format(tokens_remaining) }} Tokens Remaining</span
+              >
+            </div>
+            <!-- Account -->
+            <button
+              class="text-on-surface-variant hover:bg-surface-container-high transition-colors p-xs rounded-full"
+            >
+              <span class="material-symbols-outlined">account_circle</span>
+            </button>
+          </div>
+        </header>
+
+        <!-- Content Canvas -->
+        <div class="flex-1 overflow-y-auto p-md lg:p-lg">
+          <div class="max-w-[1200px] mx-auto flex flex-col gap-lg">
+            <!-- Mobile Study Topics Landing View -->
+            <section
+              id="mobile-study-topics-view"
+              class="md:hidden flex flex-col gap-md"
+            >
+              <header>
+                <h1 class="font-h1 text-h1 text-on-surface">Study Topics</h1>
+                <p
+                  class="font-body-md text-body-md text-on-surface-variant mt-xs"
+                >
+                  Choose a topic to view its quizzes.
+                </p>
+              </header>
+              <div>
+                <label
+                  for="mobile-course-filter"
+                  class="font-label-caps text-label-caps uppercase tracking-wider text-on-surface-variant mb-xs block"
+                  >Course</label
+                >
+                <select
+                  id="mobile-course-filter"
+                  class="w-full bg-surface-container-lowest border border-outline-variant rounded-lg px-sm py-xs font-body-md text-body-md text-on-surface focus:outline-none focus:ring-2 focus:ring-primary"
+                >
+                  <!-- Populated dynamically -->
+                </select>
+              </div>
+              <div id="mobile-topic-list" class="flex flex-col gap-sm">
+                <!-- Populated dynamically -->
+              </div>
+            </section>
+
+            <div id="quiz-cards-view" class="hidden md:flex md:flex-col gap-lg">
+              <!-- Page Header -->
+              <header
+                class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-sm"
+              >
+                <button
+                  id="mobile-back-to-topics"
+                  class="md:hidden self-start flex items-center gap-xs text-primary font-body-sm text-body-sm"
+                >
+                  <span class="material-symbols-outlined text-[18px]"
+                    >arrow_back</span
+                  >
+                  Study Topics
+                </button>
+                <!-- Page heading - rendered by renderQuizzes() -->
+                <h1
+                  id="quiz-page-heading"
+                  class="font-h1 text-h1 text-on-surface"
+                >
+                  Software Engineering Intro
+                </h1>
+                <button
+                  id="start-topic-quiz-btn"
+                  class="bg-primary text-on-primary font-body-sm text-body-sm py-xs px-md rounded-lg flex items-center justify-center gap-xs hover:opacity-90 transition-opacity shadow-sm shrink-0"
+                >
+                  <span class="material-symbols-outlined text-[18px]"
+                    >play_arrow</span
+                  >
+                  Start Quiz
+                </button>
+              </header>
+
+              <!-- Quiz Grid – rendered dynamically by renderQuizzes() -->
+              <div id="quiz-grid" class="grid gap-md flex flex-col">
+                <!-- Populated dynamically -->
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <script>
+      // =========================================================================
+      // DENSELESS — QUIZZES STATE ENGINE
+      // =========================================================================
+      // All mock data lives here. Replace sections marked
+      const AppState = {
+        courses: [], // [{ id, name, topics: [{ id, title }] }]
+        activeCourseId: null,
+        activeTopicId: null,
+        activeTopicTitle: "",
+        cards: [], // current topic's quiz cards from /cards
+        mobileView: "topics",
+        loading: false,
+      };
+
+      // ---- API helpers -----------------------------------------------------------
+
+      async function fetchSidebar() {
+        const res = await fetch("/quizzes/sidebar", { credentials: "include" });
+        if (!res.ok) throw new Error(`Sidebar fetch failed: ${res.status}`);
+        return res.json(); // List[CourseSidebarItem]
+      }
+
+      async function fetchTopicCards(topicId) {
+        const res = await fetch(`/quizzes/${topicId}/cards`, {
+          credentials: "include",
+        });
+        if (!res.ok) throw new Error(`Cards fetch failed: ${res.status}`);
+        return res.json(); // TopicQuizzesResponse
+      }
+
+      async function generateQuiz(courseId, topicId) {
+        const quizId = crypto.randomUUID();
+        const res = await fetch(`/quizzes/${courseId}/${topicId}/generate`, {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ quiz_id: quizId }),
+        });
+        if (res.status === 409) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(
+            err.detail ||
+              "This quiz is still generating. Please wait a moment.",
+          );
+        }
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || `Generate failed: ${res.status}`);
+        }
+        return res.json();
+      }
+
+      // ---- Data loading -----------------------------------------------------------
+
+      async function loadSidebar() {
+        try {
+          const courses = await fetchSidebar();
+          AppState.courses = courses;
+          if (courses.length) {
+            AppState.activeCourseId = courses[0].id;
+            const firstTopic = courses[0].topics[0];
+            if (firstTopic) {
+              AppState.activeTopicId = firstTopic.id;
+              AppState.activeTopicTitle = firstTopic.title;
+            }
           }
+          renderQuizzes();
+          if (AppState.activeTopicId) await loadCards(AppState.activeTopicId);
+        } catch (e) {
+          console.error(e);
+          // TODO: surface a friendly error state in the UI
         }
       }
-    }
-  </script>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto:wght@400;500;700&family=Nunito:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet">
-  <style>
-    .material-symbols-outlined {
-      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
-    }
-    
-    ::-webkit-scrollbar { display: none; }
-    html, body, .scrollable-container, .overflow-y-auto, .overflow-x-auto {
-      scrollbar-width: none;
-      -ms-overflow-style: none;
-    }
 
-    /* Desktop Sidebar Collapse Styles */
-    .sidebar-collapsed {
-      width: 72px !important;
-    }
-    
-    .sidebar-collapsed .nav-text {
-      display: none !important;
-    }
-    
-    .sidebar-collapsed .nav-label-content {
-      display: none !important;
-    }
-    
-    .sidebar-collapsed .px-md.mb-md .flex.items-center.gap-xs {
-      flex-direction: column;
-      gap: 16px;
-    }
-    
-    .sidebar-collapsed a,
-    .sidebar-collapsed button {
-      justify-content: center !important;
-      padding-left: 0 !important;
-      padding-right: 0 !important;
-    }
-    
-    .sidebar-collapsed .px-md,
-    .sidebar-collapsed .px-sm {
-      padding-left: 0.5rem !important;
-      padding-right: 0.5rem !important;
-    }
-    
-    .sidebar-collapsed li {
-      padding-left: 0.5rem !important;
-      padding-right: 0.5rem !important;
-    }
-    
-    .sidebar-collapsed .border-l-4 {
-      border-left-width: 4px !important;
-      border-radius: 0.25rem !important;
-      margin-left: 0 !important;
-    }
-    
-    /* Mobile Drawer Styles */
-    .mobile-drawer {
-      transform: translateX(-100%);
-      transition: transform 0.3s ease-in-out;
-    }
-    
-    .mobile-drawer.open {
-      transform: translateX(0);
-    }
-    
-    .mobile-drawer-overlay {
-      opacity: 0;
-      visibility: hidden;
-      transition: opacity 0.3s ease-in-out, visibility 0.3s ease-in-out;
-    }
-    
-    .mobile-drawer-overlay.open {
-      opacity: 1;
-      visibility: visible;
-    }
-    
-    /* Level 1 Container Depth */
-    .level-1-container {
-      border: 1px solid #cbc4d2;
-      background-color: #ffffff;
-      border-radius: 0.75rem;
-      box-shadow: none;
-    }
-  </style>
-</head>
-<body class="bg-background text-on-background font-body-md min-h-screen flex">
-
-  <!-- Desktop Sidebar (hidden on mobile) -->
-  <nav id="desktop-sidebar" class="hidden md:flex flex-col h-screen w-64 py-md gap-sm bg-surface-container-low border-r border-outline-variant shrink-0 z-50 sticky top-0 transition-all duration-300">
-    <!-- Logo Section -->
-    <div class="px-md mb-md">
-      <div class="flex items-center gap-xs flex-row-reverse justify-between">
-        <button id="sidebar-toggle" class="p-1 hover:bg-surface-container rounded-full text-on-surface-variant transition-transform">
-          <span class="material-symbols-outlined text-[20px]">chevron_left</span>
-        </button>
-        <span class="material-symbols-outlined text-primary text-[32px]" style="font-variation-settings: 'FILL' 1;">auto_stories</span>
-        <div class="flex flex-col nav-label-content">
-          <span class="font-h3 text-h3 font-semibold text-primary">Denseless</span>
-          <span class="font-label-caps text-label-caps text-on-surface-variant">Academic Assistant</span>
-        </div>
-      </div>
-    </div>
-
-    <!-- Navigation Links -->
-    <div class="flex-1 flex flex-col gap-base px-xs overflow-y-auto">
-      <a class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all" href="dashboard.html">
-        <span class="material-symbols-outlined">dashboard</span>
-        <span class="font-label-caps text-label-caps nav-text">Dashboard</span>
-      </a>
-      <a class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all" href="library.html">
-        <span class="material-symbols-outlined">library_books</span>
-        <span class="font-label-caps text-label-caps nav-text">Library</span>
-      </a>
-      <a class="flex items-center gap-sm px-sm py-xs rounded-lg transition-all text-on-surface-variant" href="workspace.html">
-        <span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">auto_awesome</span>
-        <span class="font-label-caps text-label-caps nav-text">AI Workspace</span>
-      </a>
-      <a class="flex items-center gap-sm px-sm py-xs rounded-lg text-primary font-bold border-l-4 border-primary bg-surface-container-high" href="quizzes.html">
-        <span class="material-symbols-outlined">quiz</span>
-        <span class="font-label-caps text-label-caps nav-text">Quizzes</span>
-      </a>
-      <a class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all" href="analytics.html">
-        <span class="material-symbols-outlined">insights</span>
-        <span class="font-label-caps text-label-caps nav-text">Analytics</span>
-      </a>
-    </div>
-
-    <!-- Bottom Navigation -->
-    <div class="mt-auto flex flex-col gap-base px-xs border-t border-outline-variant pt-sm">
-      <a class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all" href="#">
-        <span class="material-symbols-outlined">settings</span>
-        <span class="font-label-caps text-label-caps nav-text">Settings</span>
-      </a>
-      <a class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all" href="#">
-        <span class="material-symbols-outlined">help</span>
-        <span class="font-label-caps text-label-caps nav-text">Help</span>
-      </a>
-      <a class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all" href="#">
-        <span class="material-symbols-outlined">logout</span>
-        <span class="font-label-caps text-label-caps nav-text">Logout</span>
-      </a>
-    </div>
-  </nav>
-
-  <!-- Mobile Drawer Overlay -->
-  <div id="mobile-drawer-overlay" class="mobile-drawer-overlay fixed inset-0 bg-black/50 z-40 md:hidden"></div>
-
-  <!-- Mobile Drawer -->
-  <nav id="mobile-drawer" class="mobile-drawer fixed top-0 left-0 h-full w-72 bg-surface-container-low border-r border-outline-variant z-50 md:hidden flex flex-col">
-    <!-- Mobile Drawer Header -->
-    <div class="px-md py-md border-b border-outline-variant">
-      <div class="flex items-center justify-between">
-        <div class="flex items-center gap-xs">
-          <span class="material-symbols-outlined text-primary text-[32px]" style="font-variation-settings: 'FILL' 1;">auto_stories</span>
-          <div class="flex flex-col">
-            <span class="font-h1 text-h1 font-semibold text-primary">Denseless</span>
-            <span class="font-label-caps text-label-caps text-on-surface-variant">Academic Assistant</span>
-          </div>
-        </div>
-        <button id="mobile-drawer-close" class="p-1 hover:bg-surface-container rounded-full text-on-surface-variant transition-transform">
-          <span class="material-symbols-outlined text-[20px]">close</span>
-        </button>
-      </div>
-    </div>
-
-    <!-- Mobile Navigation Links -->
-    <div class="flex-1 flex flex-col gap-base px-xs overflow-y-auto py-md">
-      <a class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all" href="dashboard.html">
-        <span class="material-symbols-outlined">dashboard</span>
-        <span class="font-label-caps text-label-caps">Dashboard</span>
-      </a>
-      <a class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all" href="library.html">
-        <span class="material-symbols-outlined">library_books</span>
-        <span class="font-label-caps text-label-caps">Library</span>
-      </a>
-      <a class="flex items-center gap-sm px-sm py-xs rounded-lg transition-all text-on-surface-variant" href="workspace.html">
-        <span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">auto_awesome</span>
-        <span class="font-label-caps text-label-caps">AI Workspace</span>
-      </a>
-      <a class="flex items-center gap-sm px-sm py-xs rounded-lg text-primary font-bold border-l-4 border-primary bg-surface-container-high" href="quizzes.html">
-        <span class="material-symbols-outlined">quiz</span>
-        <span class="font-label-caps text-label-caps">Quizzes</span>
-      </a>
-      <a class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all" href="analytics.html">
-        <span class="material-symbols-outlined">insights</span>
-        <span class="font-label-caps text-label-caps">Analytics</span>
-      </a>
-    </div>
-
-    <!-- Mobile Bottom Navigation -->
-    <div class="mt-auto flex flex-col gap-base px-xs border-t border-outline-variant pt-sm pb-md">
-      <a class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all" href="#">
-        <span class="material-symbols-outlined">settings</span>
-        <span class="font-label-caps text-label-caps">Settings</span>
-      </a>
-      <a class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all" href="#">
-        <span class="material-symbols-outlined">help</span>
-        <span class="font-label-caps text-label-caps">Help</span>
-      </a>
-      <a class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all" href="#">
-        <span class="material-symbols-outlined">logout</span>
-        <span class="font-label-caps text-label-caps">Logout</span>
-      </a>
-    </div>
-  </nav>
-
-  <!-- Main Content Area -->
-  <main class="flex-grow relative min-h-screen flex-1 flex">
-    <!-- Secondary Vertical Navigation (Study Topics) - hidden on mobile -->
-    <aside class="hidden md:flex w-72 bg-surface border-r border-outline-variant flex-col h-full shrink-0 z-0">
-      <div class="p-md border-b border-outline-variant shrink-0">
-        <h2 class="font-h3 text-h3 text-on-surface">Study Topics</h2>
-        <p class="font-body-sm text-body-sm text-on-surface-variant mt-xs mb-sm">Choose a course to view its topics.</p>
-        <label for="course-filter" class="sr-only">Filter study topics by course</label>
-        <select id="course-filter" class="w-full bg-surface-container-lowest border border-outline-variant rounded-lg px-sm py-xs font-body-sm text-body-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary">
-          <!-- Populated dynamically -->
-        </select>
-      </div>
-      <!-- Topics sidebar list – rendered by renderQuizzes() -->
-      <div id="topic-sidebar-list" class="flex-grow overflow-y-auto p-sm flex flex-col gap-xs">
-        <!-- Populated dynamically -->
-      </div>
-    </aside>
-
-    <!-- Main Quiz Content -->
-    <div class="flex-1 flex flex-col overflow-hidden">
-      <!-- Top App Bar -->
-      <header class="bg-surface-container-lowest border-b border-outline-variant top-0 z-30 flex justify-between items-center px-md h-16 w-full sticky">
-        <div class="flex items-center gap-md">
-          <!-- Mobile Menu Trigger -->
-          <button id="mobile-menu-trigger" class="md:hidden text-on-surface-variant hover:text-on-surface">
-            <span class="material-symbols-outlined">menu</span>
-          </button>
-          <!-- Mobile Logo (visible only on mobile) -->
-          <div class="md:hidden flex items-center gap-xs">
-            <span class="material-symbols-outlined text-primary text-[24px]" style="font-variation-settings: 'FILL' 1;">auto_stories</span>
-            <span class="font-h3 text-h3 font-bold text-primary">Denseless</span>
-          </div>
-        </div>
-        <div class="flex items-center gap-md">
-          <!-- Token Badge (hidden on mobile) -->
-          <div class="hidden sm:flex items-center gap-xs text-primary font-body-sm text-body-sm bg-primary-container/10 px-sm py-xs rounded-full">
-            <span class="material-symbols-outlined text-[16px]">toll</span>
-            <span id="header-token-badge">1,000,000 Tokens Remaining</span>
-          </div>
-          <!-- Account -->
-          <button class="text-on-surface-variant hover:bg-surface-container-high transition-colors p-xs rounded-full">
-            <span class="material-symbols-outlined">account_circle</span>
-          </button>
-        </div>
-      </header>
-
-      <!-- Content Canvas -->
-      <div class="flex-1 overflow-y-auto p-md lg:p-lg">
-        <div class="max-w-[1200px] mx-auto flex flex-col gap-lg">
-          <!-- Mobile Study Topics Landing View -->
-          <section id="mobile-study-topics-view" class="md:hidden flex flex-col gap-md">
-            <header>
-              <h1 class="font-h1 text-h1 text-on-surface">Study Topics</h1>
-              <p class="font-body-md text-body-md text-on-surface-variant mt-xs">Choose a topic to view its quizzes.</p>
-            </header>
-            <div>
-              <label for="mobile-course-filter" class="font-label-caps text-label-caps uppercase tracking-wider text-on-surface-variant mb-xs block">Course</label>
-              <select id="mobile-course-filter" class="w-full bg-surface-container-lowest border border-outline-variant rounded-lg px-sm py-xs font-body-md text-body-md text-on-surface focus:outline-none focus:ring-2 focus:ring-primary">
-                <!-- Populated dynamically -->
-              </select>
-            </div>
-            <div id="mobile-topic-list" class="flex flex-col gap-sm">
-              <!-- Populated dynamically -->
-            </div>
-          </section>
-
-          <div id="quiz-cards-view" class="hidden md:flex md:flex-col gap-lg">
-          <!-- Page Header -->
-          <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-sm">
-            <button id="mobile-back-to-topics" class="md:hidden self-start flex items-center gap-xs text-primary font-body-sm text-body-sm">
-              <span class="material-symbols-outlined text-[18px]">arrow_back</span>
-              Study Topics
-            </button>
-           <!-- Page heading - rendered by renderQuizzes() -->
-           <h1 id="quiz-page-heading" class="font-h1 text-h1 text-on-surface">Software Engineering Intro</h1>
-           <button id="start-topic-quiz-btn" class="bg-primary text-on-primary font-body-sm text-body-sm py-xs px-md rounded-lg flex items-center justify-center gap-xs hover:opacity-90 transition-opacity shadow-sm shrink-0">
-             <span class="material-symbols-outlined text-[18px]">play_arrow</span>
-             Start Quiz
-           </button>
-          </header>
-
-          <!-- Quiz Grid – rendered dynamically by renderQuizzes() -->
-          <div id="quiz-grid" class="grid gap-md flex flex-col">
-            <!-- Populated dynamically -->
-          </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </main>
-
-  <script>
-    // =========================================================================
-    // DENSELESS — QUIZZES STATE ENGINE
-    // =========================================================================
-    // All mock data lives here. Replace sections marked
-    // "TODO: HOOK ENDPOINT HERE" with real async/await fetch calls.
-    // =========================================================================
-
-    const AppState = {
-
-      // -----------------------------------------------------------------------
-      // userProfile — identity & token balances
-      // TODO: HOOK ENDPOINT HERE FOR SUPABASE/FIREBASE
-      //   const { data } = await supabase.from('profiles').select('*').eq('id', userId).single();
-      //   AppState.userProfile = data;
-      // -----------------------------------------------------------------------
-      userProfile: {
-        username: 'Abubakar',
-        subscriptionPlan: 'Pro',
-        tokens: {
-          remaining: 1000000,
-          total: 1250000,
-        },
-      },
-
-      // -----------------------------------------------------------------------
-      // courses — selectable courses used to filter the Study Topics list
-      // TODO: HOOK ENDPOINT HERE FOR SUPABASE/FIREBASE
-      //   const { data } = await supabase.from('courses').select('*, quizzes(*)').eq('user_id', userId);
-      //   AppState.courses = data;
-      // -----------------------------------------------------------------------
-      topicPerformance: [
-        {
-          id: 'topic_se',
-          courseId: 'course_cs',
-          course: 'Computer Science Fundamentals',
-          topic: 'Software Engineering Intro',
-          score: 88,
-          strongAreas: ['Agile', 'UML Modeling'],
-          weakAreas: ['DevOps', 'CI/CD Pipelines'],
-          quizzes: [
-            { id: 'q1', label: 'Quiz 1', date: 'July 2, 2026', status: 'completed', score: 8,  total: 10 },
-            { id: 'q2', label: 'Quiz 2', date: 'July 9, 2026', status: 'completed', score: 9,  total: 10 },
-            { id: 'q3', label: 'Quiz 3', date: 'July 23, 2026', status: 'available', score: null, total: 10 },
-            { id: 'q4', label: 'Quiz 4', date: 'July 30, 2026', status: 'locked',    score: null, total: 10 },
-            { id: 'q5', label: 'Quiz 5', date: 'August 6, 2026', status: 'locked',    score: null, total: 10 },
-            { id: 'q6', label: 'Quiz 6', date: 'August 13, 2026', status: 'locked',    score: null, total: 10 },
-          ],
-        },
-        {
-          id: 'topic_ds',
-          courseId: 'course_cs',
-          course: 'Computer Science Fundamentals',
-          topic: 'Data Structures',
-          score: 74,
-          strongAreas: ['Arrays', 'Linked Lists'],
-          weakAreas: ['Graph Algorithms', 'Dynamic Programming'],
-          quizzes: [
-            { id: 'q1', label: 'Quiz 1', date: 'July 4, 2026', status: 'completed', score: 7, total: 10 },
-            { id: 'q2', label: 'Quiz 2', date: 'July 21, 2026', status: 'available', score: null, total: 10 },
-            { id: 'q3', label: 'Quiz 3', date: 'July 28, 2026', status: 'locked',    score: null, total: 10 },
-          ],
-        },
-        {
-          id: 'topic_os',
-          courseId: 'course_cs',
-          course: 'Computer Science Fundamentals',
-          topic: 'Operating Systems',
-          score: 81,
-          strongAreas: ['Process Management', 'Scheduling'],
-          weakAreas: ['Memory Paging', 'Deadlocks'],
-          quizzes: [
-            { id: 'q1', label: 'Quiz 1', date: 'July 7, 2026', status: 'completed', score: 9, total: 10 },
-            { id: 'q2', label: 'Quiz 2', date: 'July 24, 2026', status: 'locked',    score: null, total: 10 },
-          ],
-        },
-        { id: 'topic_cn', courseId: 'course_networks', course: 'Networks & Data', topic: 'Computer Networks', score: 0, strongAreas: [], weakAreas: [], quizzes: [] },
-        { id: 'topic_db', courseId: 'course_networks', course: 'Networks & Data', topic: 'Database Systems', score: 0, strongAreas: [], weakAreas: [], quizzes: [] },
-        { id: 'topic_ad', courseId: 'course_advanced', course: 'Advanced Computing', topic: 'Algorithm Design', score: 0, strongAreas: [], weakAreas: [], quizzes: [] },
-      ],
-
-      courses: [
-        { id: 'course_cs', name: 'Computer Science Fundamentals' },
-        { id: 'course_networks', name: 'Networks & Data' },
-        { id: 'course_advanced', name: 'Advanced Computing' },
-      ],
-
-      // Active course and topic index
-      activeCourseId: 'course_cs',
-      activeTopicIndex: 0,
-      mobileView: 'topics',
-    };
-
-    // =========================================================================
-    // renderQuizzes() — populates sidebar topics and quiz cards from AppState
-    // =========================================================================
-    function renderQuizzes() {
-      const { userProfile, courses, topicPerformance, activeCourseId, activeTopicIndex, mobileView } = AppState;
-      const activeTopic = topicPerformance[activeTopicIndex];
-      const visibleTopics = topicPerformance.filter(topic => topic.courseId === activeCourseId);
-
-      // On mobile, land on Study Topics and reveal the quiz cards only after a topic is selected.
-      const mobileTopicsView = document.getElementById('mobile-study-topics-view');
-      const quizCardsView = document.getElementById('quiz-cards-view');
-      if (mobileTopicsView) mobileTopicsView.classList.toggle('hidden', mobileView !== 'topics');
-      if (quizCardsView) {
-        quizCardsView.className = mobileView === 'topics'
-          ? 'hidden md:flex md:flex-col gap-lg'
-          : 'flex flex-col gap-lg';
+      async function loadCards(topicId) {
+        AppState.loading = true;
+        renderQuizzes();
+        try {
+          const data = await fetchTopicCards(topicId);
+          AppState.activeTopicTitle = data.topic_title;
+          AppState.cards = data.cards || [];
+        } catch (e) {
+          console.error(e);
+          AppState.cards = [];
+        } finally {
+          AppState.loading = false;
+          renderQuizzes();
+        }
       }
 
-      // --- Token Badge ---
-      // TODO: HOOK ENDPOINT HERE — replace AppState.userProfile.tokens with fetched data
-      const headerBadge = document.getElementById('header-token-badge');
-      if (headerBadge) {
-        headerBadge.textContent = `${userProfile.tokens.remaining.toLocaleString()} Tokens Remaining`;
+      // ---- Render -----------------------------------------------------------------
+
+      function findActiveCourse() {
+        return AppState.courses.find((c) => c.id === AppState.activeCourseId);
       }
 
-      // --- Page & Mobile Heading ---
-      // TODO: HOOK ENDPOINT HERE — replace activeTopic.topic with fetched topic name
-      const pageHeading = document.getElementById('quiz-page-heading');
-      if (pageHeading) pageHeading.textContent = activeTopic.topic;
+      function renderQuizzes() {
+        const {
+          courses,
+          activeCourseId,
+          activeTopicId,
+          activeTopicTitle,
+          cards,
+          mobileView,
+        } = AppState;
+        const activeCourse = findActiveCourse();
+        const visibleTopics = activeCourse ? activeCourse.topics : [];
 
-      // Start the first quiz currently available for the selected topic.
-      const startTopicQuizBtn = document.getElementById('start-topic-quiz-btn');
-      if (startTopicQuizBtn) {
-        const availableQuiz = activeTopic.quizzes.find(quiz => quiz.status === 'available');
-        startTopicQuizBtn.disabled = !availableQuiz;
-        startTopicQuizBtn.className = `font-body-sm text-body-sm py-xs px-md rounded-lg flex items-center justify-center gap-xs shadow-sm shrink-0 transition-opacity ${
-          availableQuiz
-            ? 'bg-primary text-on-primary hover:opacity-90'
-            : 'bg-surface-container text-on-surface-variant cursor-not-allowed'
-        }`;
-        startTopicQuizBtn.title = availableQuiz ? `Start ${availableQuiz.label}` : 'No quiz is available for this topic yet';
-        startTopicQuizBtn.onclick = availableQuiz
-          ? () => { window.location.href = 'quiz-active.html'; }
-          : null;
-      }
+        // Mobile view toggling
+        const mobileTopicsView = document.getElementById(
+          "mobile-study-topics-view",
+        );
+        const quizCardsView = document.getElementById("quiz-cards-view");
+        if (mobileTopicsView)
+          mobileTopicsView.classList.toggle("hidden", mobileView !== "topics");
+        if (quizCardsView) {
+          quizCardsView.className =
+            mobileView === "topics"
+              ? "hidden md:flex md:flex-col gap-lg"
+              : "flex flex-col gap-lg";
+        }
 
-      // --- Course Filters ---
-      // Keep desktop and mobile selectors in sync so either one filters Study Topics.
-      [document.getElementById('course-filter'), document.getElementById('mobile-course-filter')]
-        .filter(Boolean)
-        .forEach(filter => {
-          filter.innerHTML = '';
-          courses.forEach(course => {
-            const option = document.createElement('option');
-            option.value = course.id;
-            option.textContent = course.name;
-            option.selected = course.id === activeCourseId;
-            filter.appendChild(option);
-          });
-          filter.onchange = event => {
-            AppState.activeCourseId = event.target.value;
-            AppState.activeTopicIndex = topicPerformance.findIndex(topic => topic.courseId === event.target.value);
-            renderQuizzes();
-          };
-        });
+        // Page heading
+        const pageHeading = document.getElementById("quiz-page-heading");
+        if (pageHeading)
+          pageHeading.textContent = activeTopicTitle || "Select a topic";
 
-      // --- Topic Sidebar ---
-      // TODO: HOOK ENDPOINT HERE — filter fetched topics by the selected course id
-      const sidebarList = document.getElementById('topic-sidebar-list');
-      if (sidebarList) {
-        sidebarList.innerHTML = '';
-        visibleTopics.forEach(topic => {
-          const idx = topicPerformance.indexOf(topic);
-          const isActive = idx === activeTopicIndex;
-          const btn = document.createElement('button');
-          btn.className = `w-full text-left flex items-center justify-between px-md py-sm rounded-lg transition-colors ${
-            isActive
-              ? 'bg-secondary-container text-on-secondary-container'
-              : 'text-on-surface hover:bg-surface-container-low'
+        // Start Quiz button
+        const startTopicQuizBtn = document.getElementById(
+          "start-topic-quiz-btn",
+        );
+        if (startTopicQuizBtn) {
+          const hasTopic = !!activeTopicId;
+          startTopicQuizBtn.disabled = !hasTopic;
+          startTopicQuizBtn.className = `font-body-sm text-body-sm py-xs px-md rounded-lg flex items-center justify-center gap-xs shadow-sm shrink-0 transition-opacity ${
+            hasTopic
+              ? "bg-primary text-on-primary hover:opacity-90"
+              : "bg-surface-container text-on-surface-variant cursor-not-allowed"
           }`;
-          btn.innerHTML = `
-            <span class="font-body-md text-body-md${isActive ? ' font-semibold' : ''}">${topic.topic}</span>
-            ${isActive ? '<span class="material-symbols-outlined" style="font-size:16px;">chevron_right</span>' : ''}
-          `;
-          btn.addEventListener('click', () => {
-            AppState.activeTopicIndex = idx;
-            renderQuizzes();
-          });
-          sidebarList.appendChild(btn);
-        });
-      }
+          startTopicQuizBtn.title = hasTopic
+            ? "Start Quiz"
+            : "Select a topic first";
 
-      // --- Mobile Study Topics List ---
-      const mobileTopicList = document.getElementById('mobile-topic-list');
-      if (mobileTopicList) {
-        mobileTopicList.innerHTML = '';
-        visibleTopics.forEach(topic => {
-          const idx = topicPerformance.indexOf(topic);
-          const button = document.createElement('button');
-          button.className = 'w-full bg-surface-container-lowest border border-outline-variant rounded-xl p-md flex items-center justify-between text-left hover:bg-surface-container-high transition-colors';
-          button.innerHTML = `
-            <span class="font-body-lg text-body-lg font-semibold text-on-surface">${topic.topic}</span>
+          startTopicQuizBtn.onclick = hasTopic
+            ? async () => {
+                if (!activeCourseId || !activeTopicId) return;
+                startTopicQuizBtn.disabled = true;
+                startTopicQuizBtn.textContent = "Starting…";
+                try {
+                  const result = await generateQuiz(
+                    activeCourseId,
+                    activeTopicId,
+                  );
+                  if (result.status === "ok") {
+                    sessionStorage.setItem(
+                      "active_quiz",
+                      JSON.stringify({
+                        quiz_id: result.quiz_id,
+                        phase: result.phase,
+                        questions: result.quiz,
+                        topic_title: AppState.activeTopicTitle,
+                      }),
+                    );
+                    sessionStorage.removeItem("quiz_answers");
+                    sessionStorage.removeItem("quiz_active_index");
+                    window.location.href = "/quizzes/quiz-active";
+                  } else if (
+                    result.status === "no_quiz_due" ||
+                    result.status === "series_complete"
+                  ) {
+                    alert(
+                      result.message ||
+                        "No quiz is due for this topic right now.",
+                    );
+                    renderQuizzes(); // restore button state
+                  } else {
+                    // blocked / error
+                    alert(result.message || "Could not start this quiz.");
+                    renderQuizzes();
+                  }
+                } catch (e) {
+                  console.error(e);
+                  alert(
+                    "Something went wrong starting the quiz. Please try again.",
+                  );
+                  renderQuizzes();
+                }
+              }
+            : null;
+        }
+
+        // Course filters (desktop + mobile)
+        [
+          document.getElementById("course-filter"),
+          document.getElementById("mobile-course-filter"),
+        ]
+          .filter(Boolean)
+          .forEach((filter) => {
+            filter.innerHTML = "";
+            courses.forEach((course) => {
+              const option = document.createElement("option");
+              option.value = course.id;
+              option.textContent = course.name;
+              option.selected = course.id === activeCourseId;
+              filter.appendChild(option);
+            });
+            filter.onchange = async (event) => {
+              const course = courses.find((c) => c.id === event.target.value);
+              AppState.activeCourseId = event.target.value;
+              AppState.activeTopicId = course?.topics[0]?.id ?? null;
+              AppState.activeTopicTitle = course?.topics[0]?.title ?? "";
+              AppState.cards = [];
+              renderQuizzes();
+              if (AppState.activeTopicId)
+                await loadCards(AppState.activeTopicId);
+            };
+          });
+
+        // Desktop sidebar topic list
+        const sidebarList = document.getElementById("topic-sidebar-list");
+        if (sidebarList) {
+          sidebarList.innerHTML = "";
+          visibleTopics.forEach((topic) => {
+            const isActive = topic.id === activeTopicId;
+            const btn = document.createElement("button");
+            btn.className = `w-full text-left flex items-center justify-between px-md py-sm rounded-lg transition-colors ${
+              isActive
+                ? "bg-secondary-container text-on-secondary-container"
+                : "text-on-surface hover:bg-surface-container-low"
+            }`;
+            btn.innerHTML = `
+            <span class="font-body-md text-body-md${isActive ? " font-semibold" : ""}">${topic.title}</span>
+            ${isActive ? '<span class="material-symbols-outlined" style="font-size:16px;">chevron_right</span>' : ""}
+          `;
+            btn.addEventListener("click", async () => {
+              AppState.activeTopicId = topic.id;
+              AppState.activeTopicTitle = topic.title;
+              AppState.cards = [];
+              renderQuizzes();
+              await loadCards(topic.id);
+            });
+            sidebarList.appendChild(btn);
+          });
+        }
+
+        // Mobile topic list
+        const mobileTopicList = document.getElementById("mobile-topic-list");
+        if (mobileTopicList) {
+          mobileTopicList.innerHTML = "";
+          visibleTopics.forEach((topic) => {
+            const button = document.createElement("button");
+            button.className =
+              "w-full bg-surface-container-lowest border border-outline-variant rounded-xl p-md flex items-center justify-between text-left hover:bg-surface-container-high transition-colors";
+            button.innerHTML = `
+            <span class="font-body-lg text-body-lg font-semibold text-on-surface">${topic.title}</span>
             <span class="material-symbols-outlined text-on-surface-variant">arrow_forward</span>
           `;
-          button.addEventListener('click', () => {
-            AppState.activeTopicIndex = idx;
-            AppState.mobileView = 'quizzes';
-            renderQuizzes();
+            button.addEventListener("click", async () => {
+              AppState.activeTopicId = topic.id;
+              AppState.activeTopicTitle = topic.title;
+              AppState.mobileView = "quizzes";
+              AppState.cards = [];
+              renderQuizzes();
+              await loadCards(topic.id);
+            });
+            mobileTopicList.appendChild(button);
           });
-          mobileTopicList.appendChild(button);
-        });
-      }
-
-      // --- Quiz Cards Grid ---
-      // TODO: HOOK ENDPOINT HERE — replace activeTopic.quizzes with fetched quiz records
-      const quizGrid = document.getElementById('quiz-grid');
-      if (quizGrid) {
-        quizGrid.innerHTML = '';
-        if (activeTopic.quizzes.length === 0) {
-          quizGrid.innerHTML = '<p class="font-body-md text-on-surface-variant text-center py-lg">No quizzes available for this topic yet.</p>';
-          return;
         }
-        activeTopic.quizzes.forEach(quiz => {
-          const card = document.createElement('div');
-          const isCompleted = quiz.status === 'completed';
-          const isAvailable = quiz.status === 'available';
-          card.className = 'level-1-container p-md flex flex-row items-center gap-md hover:shadow-[0px_4px_20px_rgba(0,0,0,0.05)] transition-shadow group relative w-full';
 
-          let badgeHtml = '';
+        // Quiz cards grid
+        const quizGrid = document.getElementById("quiz-grid");
+        if (quizGrid) {
+          quizGrid.innerHTML = "";
 
-          if (isCompleted) {
-            badgeHtml = `
-              <span class="inline-flex items-center gap-xs bg-surface-container text-on-surface-variant font-label-caps text-label-caps px-sm py-[4px] rounded-full w-fit">
-                <span class="material-symbols-outlined text-primary" style="font-size:14px;">check_circle</span> Completed
-              </span>
-              <div class="font-body-md text-body-md font-semibold text-secondary flex items-center gap-xs">
-                <span class="material-symbols-outlined" style="font-size:16px;">grade</span>
-                ${quiz.score} / ${quiz.total}
-              </div>`;
-          } else if (isAvailable) {
-            badgeHtml = `
-              <span class="inline-flex items-center gap-xs bg-secondary-container text-on-secondary-container font-label-caps text-label-caps px-sm py-[4px] rounded-full w-fit group-hover:bg-primary-container transition-colors">
-                <span class="material-symbols-outlined" style="font-size:14px;">radio_button_unchecked</span> Available
-              </span>`;
-          } else {
-            badgeHtml = `
-              <span class="inline-flex items-center gap-xs bg-secondary-container text-on-secondary-container font-label-caps text-label-caps px-sm py-[4px] rounded-full w-fit">
-                <span class="material-symbols-outlined" style="font-size:14px;">radio_button_unchecked</span> Locked
-              </span>`;
+          if (AppState.loading) {
+            quizGrid.innerHTML =
+              '<p class="font-body-md text-on-surface-variant text-center py-lg">Loading quizzes…</p>';
+            return;
+          }
+          if (cards.length === 0) {
+            quizGrid.innerHTML =
+              '<p class="font-body-md text-on-surface-variant text-center py-lg">No quizzes available for this topic yet.</p>';
+            return;
           }
 
-          card.innerHTML = `
-            <div class="flex-grow">
-              <h3 class="font-h3 text-h3 text-on-surface leading-tight">${quiz.label}</h3>
-              <p class="font-body-sm text-body-sm text-on-surface-variant mt-xs">${quiz.date}</p>
-            </div>
-            <div class="flex flex-col items-end gap-sm shrink-0">
-              ${badgeHtml}
-            </div>`;
-          quizGrid.appendChild(card);
-        });
+          cards.forEach((card) => {
+            const el = document.createElement("div");
+            const isCompleted = card.status === "completed";
+            const isAvailable = card.status === "available";
+            el.className =
+              "level-1-container p-md flex flex-row items-center gap-md hover:shadow-[0px_4px_20px_rgba(0,0,0,0.05)] transition-shadow group relative w-full";
+
+            let badgeHtml = "";
+            if (isCompleted) {
+              badgeHtml = `
+                    <span class="inline-flex items-center gap-xs bg-surface-container text-on-surface-variant font-label-caps text-label-caps px-sm py-[4px] rounded-full w-fit">
+                      <span class="material-symbols-outlined text-primary" style="font-size:14px;">check_circle</span> Completed
+                    </span>
+                    <div class="font-body-md text-body-md font-semibold text-secondary flex items-center gap-xs">
+                      <span class="material-symbols-outlined" style="font-size:16px;">grade</span>
+                      ${card.score ?? "—"}
+                    </div>`;
+            } else if (isAvailable) {
+              badgeHtml = `
+                    <span class="inline-flex items-center gap-xs bg-secondary-container text-on-secondary-container font-label-caps text-label-caps px-sm py-[4px] rounded-full w-fit group-hover:bg-primary-container transition-colors">
+                      <span class="material-symbols-outlined" style="font-size:14px;">radio_button_unchecked</span> Available
+                    </span>`;
+            } else {
+              badgeHtml = `
+                    <span class="inline-flex items-center gap-xs bg-secondary-container text-on-secondary-container font-label-caps text-label-caps px-sm py-[4px] rounded-full w-fit">
+                      <span class="material-symbols-outlined" style="font-size:14px;">radio_button_unchecked</span> Locked
+                    </span>`;
+            }
+
+            el.innerHTML = `
+                  <div class="flex-grow">
+                    <h3 class="font-h3 text-h3 text-on-surface leading-tight">${card.title}</h3>
+                    <p class="font-body-sm text-body-sm text-on-surface-variant mt-xs">${card.name} · ${card.due_date ?? ""}</p>
+                  </div>
+                  <div class="flex flex-col items-end gap-sm shrink-0">
+                    ${badgeHtml}
+                  </div>`;
+            quizGrid.appendChild(el);
+          });
+        }
       }
-    }
 
-    // =========================================================================
-    // INIT — run render on DOMContentLoaded
-    // =========================================================================
-    document.addEventListener('DOMContentLoaded', () => {
-      renderQuizzes();
+      // ---- Init ---------------------------------------------------------------
 
-      const mobileBackToTopics = document.getElementById('mobile-back-to-topics');
-      if (mobileBackToTopics) {
-        mobileBackToTopics.addEventListener('click', () => {
-          AppState.mobileView = 'topics';
-          renderQuizzes();
-        });
-      }
+      document.addEventListener("DOMContentLoaded", () => {
+        loadSidebar();
 
-      // Desktop Sidebar Toggle
-      const sidebarToggle  = document.getElementById('sidebar-toggle');
-      const desktopSidebar = document.getElementById('desktop-sidebar');
-
-      sidebarToggle.addEventListener('click', () => {
-        desktopSidebar.classList.toggle('sidebar-collapsed');
-        const icon = sidebarToggle.querySelector('.material-symbols-outlined');
-        icon.textContent = desktopSidebar.classList.contains('sidebar-collapsed')
-          ? 'chevron_right'
-          : 'chevron_left';
+        const mobileBackToTopics = document.getElementById(
+          "mobile-back-to-topics",
+        );
+        if (mobileBackToTopics) {
+          mobileBackToTopics.addEventListener("click", () => {
+            AppState.mobileView = "topics";
+            renderQuizzes();
+          });
+        }
       });
-
-      // Mobile Drawer Toggle
-      const mobileMenuTrigger   = document.getElementById('mobile-menu-trigger');
-      const mobileDrawer        = document.getElementById('mobile-drawer');
-      const mobileDrawerClose   = document.getElementById('mobile-drawer-close');
-      const mobileDrawerOverlay = document.getElementById('mobile-drawer-overlay');
-
-      function openMobileDrawer() {
-        mobileDrawer.classList.add('open');
-        mobileDrawerOverlay.classList.add('open');
-        document.body.style.overflow = 'hidden';
-      }
-
-      function closeMobileDrawer() {
-        mobileDrawer.classList.remove('open');
-        mobileDrawerOverlay.classList.remove('open');
-        document.body.style.overflow = '';
-      }
-
-      mobileMenuTrigger.addEventListener('click', openMobileDrawer);
-      mobileDrawerClose.addEventListener('click', closeMobileDrawer);
-      mobileDrawerOverlay.addEventListener('click', closeMobileDrawer);
-    });
-  </script>
-</body>
+    </script>
+    <script src="/static/js/app.js"></script>
+  </body>
 </html>

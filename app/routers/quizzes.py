@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Response
+from fastapi import APIRouter, Depends, HTTPException, status, Response, Request
+from fastapi.responses import HTMLResponse
+from fastapi.templating import Jinja2Templates
 from datetime import date, timezone, datetime
 import time
 import logging
@@ -25,9 +27,77 @@ from app.schemas.quizzes import (
 )
 
 logger = logging.getLogger(__name__)
+
+templates = Jinja2Templates(directory="templates")
 router = APIRouter(prefix="/quizzes", tags=["Quizzes"])
 
 # ── Endpoints ────────────────────────────────────────────────────────────────
+
+
+@router.get("/", response_class=HTMLResponse)
+def quizzes_page(request: Request, current_user: dict = Depends(get_current_user)):
+    """
+    Renders the Quizzes / Study Topics page shell.
+    Sidebar + cards data are loaded client-side via /quizzes/sidebar and /quizzes/{topic_id}/cards.
+    """
+    user_id = current_user["user_id"]
+
+    try:
+        profile_res = (
+            supabase.table("learner_profiles")
+            .select("learning_pace", "tokens_remaining")
+            .eq("user_id", user_id)
+            .limit(1)
+            .execute()
+        )
+    except Exception as e:
+        logger.error(f"Failed to fetch learner profile for user {user_id}: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to load your profile due to a network connection issue.",
+        )
+
+    if not profile_res.data:
+        raise HTTPException(status_code=404, detail="Learner profile not found.")
+
+    profile = profile_res.data[0]
+
+    return templates.TemplateResponse(
+        request,
+        "quizzes.html",
+        {
+            "request": request,
+            "tokens_remaining": profile.get("tokens_remaining", 0),
+            "learning_pace": profile.get("learning_pace"),
+        },
+    )
+
+
+@router.get("/quiz-active", response_class=HTMLResponse)
+def quiz_active_page(request: Request, current_user: dict = Depends(get_current_user)):
+    """
+    Renders the active quiz-taking screen shell. All quiz data is loaded
+    client-side from sessionStorage (set by the quizzes.html Start Quiz flow).
+    """
+    return templates.TemplateResponse(request, "quiz-active.html", {})
+
+
+@router.get("/quiz-submit", response_class=HTMLResponse)
+def quiz_submit_page(request: Request, current_user: dict = Depends(get_current_user)):
+    """
+    Renders the final-question / submit screen shell.
+    """
+    return templates.TemplateResponse(request, "quiz-submit.html", {})
+
+
+@router.get("/quiz-feedback", response_class=HTMLResponse)
+def quiz_feedback_page(
+    request: Request, current_user: dict = Depends(get_current_user)
+):
+    """
+    Renders the results/feedback screen shell.
+    """
+    return templates.TemplateResponse(request, "quiz-feedback.html", {})
 
 
 @router.get("/sidebar", response_model=List[CourseSidebarItem])
