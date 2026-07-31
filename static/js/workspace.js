@@ -8,6 +8,237 @@
 // changes; tell me and I'll switch to a data attribute instead.
 console.log("Workspace.js: I'm working");
 
+// =========================================================================
+// INIT
+// =========================================================================
+
+document.addEventListener("DOMContentLoaded", async () => {
+  // ── Theme toggle ──
+  document.getElementById("theme-toggle")?.addEventListener("click", () => {
+    const isDark = document.documentElement.classList.toggle("dark");
+    localStorage.setItem("theme", isDark ? "dark" : "light");
+  });
+
+  updateSourceToggleUI();
+  renderWorkspace();
+
+  if (AppState.topicId) {
+    startPdfRefreshCycle();
+
+    try {
+      const conversations = await fetchConversations(AppState.topicId);
+      AppState.chatConversations = conversations.map((c) => ({
+        id: c.id,
+        name: c.name,
+        turn_count: c.turn_count,
+        created_at: c.created_at,
+        updated_at: c.updated_at,
+        // messages loaded lazily when opened
+      }));
+    } catch (err) {
+      console.error("Failed to load conversation list:", err);
+      AppState.conversationsLoadError = true;
+    }
+    renderWorkspace();
+  }
+
+  // --- Tab toggling (unchanged) ---
+  const tabOriginal = document.getElementById("tab-original");
+  const tabCondensed = document.getElementById("tab-condensed");
+  const contentOriginal = document.getElementById("content-original");
+  const contentCondensed = document.getElementById("content-condensed");
+
+  if (tabOriginal && tabCondensed && contentOriginal && contentCondensed) {
+    tabOriginal.addEventListener("click", () => {
+      contentOriginal.classList.remove("hidden");
+      contentCondensed.classList.add("hidden");
+      tabOriginal.className =
+        "px-2 pb-4 pt-5 font-body-sm text-body-sm font-bold border-b-[3px] border-primary transition-colors text-primary";
+      tabCondensed.className =
+        "px-2 pb-4 pt-5 font-body-sm text-body-sm font-bold transition-colors border-b-[3px] border-transparent hover:text-primary text-on-surface-variant";
+    });
+
+    tabCondensed.addEventListener("click", () => {
+      contentOriginal.classList.add("hidden");
+      contentCondensed.classList.remove("hidden");
+      tabCondensed.className =
+        "px-2 pb-4 pt-5 font-body-sm text-body-sm font-bold border-b-[3px] border-primary transition-colors text-primary";
+      tabOriginal.className =
+        "px-2 pb-4 pt-5 font-body-sm text-body-sm font-bold transition-colors border-b-[3px] border-transparent hover:text-primary text-on-surface-variant";
+    });
+  }
+
+  // marks reviewed btn
+  const markReviewedBtn = document.getElementById("mark-reviewed-btn");
+  if (markReviewedBtn) {
+    markReviewedBtn.addEventListener("click", async () => {
+      const confirmed = window.confirm(
+        "Are you sure you've read this topic's notes completely?",
+      );
+      if (!confirmed) return;
+
+      markReviewedBtn.disabled = true;
+      try {
+        await markNotesReviewedOnServer(AppState.topicId);
+        showToast("You can now proceed to take a quiz.", "success");
+      } catch (err) {
+        console.error("Failed to mark notes as reviewed:", err);
+        showToast(
+          err.message || "Something went wrong. Please try again.",
+          "error",
+        );
+      } finally {
+        markReviewedBtn.disabled = false;
+      }
+    });
+  }
+
+  // --- Mobile modal open/close (unchanged) ---
+  const mobileAiAssistantBtn = document.getElementById(
+    "mobile-ai-assistant-btn",
+  );
+  const mobileAiAssistantModal = document.getElementById(
+    "mobile-ai-assistant-modal",
+  );
+  const closeMobileAiAssistantBtn = document.getElementById(
+    "close-mobile-ai-assistant-btn",
+  );
+
+  function openMobileAiAssistant() {
+    mobileAiAssistantModal.classList.remove("hidden");
+    mobileAiAssistantModal.classList.add("flex");
+    mobileAiAssistantBtn.setAttribute("aria-expanded", "true");
+
+    if (!AppState.topicId) return;
+
+    renderWorkspace();
+    const focusTarget =
+      AppState.activeView === "CHAT"
+        ? document.getElementById("mobile-ai-assistant-input")
+        : document.getElementById("mobile-new-chat-btn-secondary");
+    if (focusTarget) focusTarget.focus();
+  }
+
+  function closeMobileAiAssistant() {
+    mobileAiAssistantModal.classList.add("hidden");
+    mobileAiAssistantModal.classList.remove("flex");
+    mobileAiAssistantBtn.setAttribute("aria-expanded", "false");
+    mobileAiAssistantBtn.focus();
+  }
+
+  if (mobileAiAssistantBtn)
+    mobileAiAssistantBtn.addEventListener("click", openMobileAiAssistant);
+  if (closeMobileAiAssistantBtn)
+    closeMobileAiAssistantBtn.addEventListener("click", closeMobileAiAssistant);
+  if (mobileAiAssistantModal) {
+    mobileAiAssistantModal.addEventListener("click", (event) => {
+      if (event.target === mobileAiAssistantModal) closeMobileAiAssistant();
+    });
+  }
+  document.addEventListener("keydown", (event) => {
+    if (
+      mobileAiAssistantModal &&
+      event.key === "Escape" &&
+      !mobileAiAssistantModal.classList.contains("hidden")
+    ) {
+      closeMobileAiAssistant();
+    }
+  });
+
+  // --- New chat / setup / back navigation (desktop + mobile) ---
+  const newChatBtn = document.getElementById("new-chat-btn");
+  const newChatBtnSecondary = document.getElementById("new-chat-btn-secondary");
+  const cancelSetupBtn = document.getElementById("cancel-setup-btn");
+  const backToHistoryBtn = document.getElementById("back-to-history-btn");
+  const startConvoBtn = document.getElementById("start-convo-btn");
+  const topicInput = document.getElementById("new-chat-topic-input");
+
+  const mobileNewChatBtn = document.getElementById("mobile-new-chat-btn");
+  const mobileNewChatBtnSecondary = document.getElementById(
+    "mobile-new-chat-btn-secondary",
+  );
+  const mobileBackToHistoryBtn = document.getElementById(
+    "mobile-back-to-history-btn",
+  );
+  const mobileStartConvoBtn = document.getElementById("mobile-start-convo-btn");
+  const mobileTopicInput = document.getElementById(
+    "mobile-new-chat-topic-input",
+  );
+
+  if (newChatBtn) newChatBtn.addEventListener("click", triggerNewChatSetup);
+  if (newChatBtnSecondary)
+    newChatBtnSecondary.addEventListener("click", triggerNewChatSetup);
+  if (mobileNewChatBtn)
+    mobileNewChatBtn.addEventListener("click", triggerNewChatSetup);
+  if (mobileNewChatBtnSecondary)
+    mobileNewChatBtnSecondary.addEventListener("click", triggerNewChatSetup);
+
+  if (cancelSetupBtn)
+    cancelSetupBtn.addEventListener("click", cancelNewChatSetup);
+  if (backToHistoryBtn)
+    backToHistoryBtn.addEventListener("click", backToHistory);
+  if (mobileBackToHistoryBtn)
+    mobileBackToHistoryBtn.addEventListener("click", backToHistory);
+
+  if (startConvoBtn)
+    startConvoBtn.addEventListener("click", () => proceedToNewChat(topicInput));
+  if (mobileStartConvoBtn)
+    mobileStartConvoBtn.addEventListener("click", () =>
+      proceedToNewChat(mobileTopicInput),
+    );
+
+  // --- Submit forms ---
+  const desktopChatForm = document.getElementById("desktop-ai-assistant-form");
+  const mobileChatForm = document.getElementById("mobile-ai-assistant-form");
+  const desktopChatInput = document.getElementById(
+    "desktop-ai-assistant-input",
+  );
+  const mobileAiAssistantInput = document.getElementById(
+    "mobile-ai-assistant-input",
+  );
+
+  if (desktopChatForm) {
+    desktopChatForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      sendChatMessage(desktopChatInput);
+    });
+  }
+  if (mobileChatForm) {
+    mobileChatForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      sendChatMessage(mobileAiAssistantInput);
+    });
+  }
+
+  // --- Kebab / source-toggle menus (desktop + mobile) ---
+  document.querySelectorAll(".source-toggle-btn").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const menu = btn.nextElementSibling;
+      document.querySelectorAll(".source-toggle-menu").forEach((m) => {
+        if (m !== menu) m.classList.add("hidden");
+      });
+      if (menu) menu.classList.toggle("hidden");
+    });
+  });
+
+  document.querySelectorAll(".source-toggle-option").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleSourceMode();
+    });
+  });
+
+  document.addEventListener("click", () => {
+    document
+      .querySelectorAll(".source-toggle-menu")
+      .forEach((m) => m.classList.add("hidden"));
+    document
+      .querySelectorAll(".convo-kebab-menu")
+      .forEach((m) => m.classList.add("hidden"));
+  });
+});
+
 function getTopicIdFromUrl() {
   const segments = window.location.pathname.split("/").filter(Boolean);
   const last = segments[segments.length - 1];
@@ -735,228 +966,3 @@ async function retryFailedMessage() {
     renderWorkspace();
   }
 }
-
-// =========================================================================
-// INIT
-// =========================================================================
-
-document.addEventListener("DOMContentLoaded", async () => {
-  updateSourceToggleUI();
-  renderWorkspace();
-
-  if (AppState.topicId) {
-    startPdfRefreshCycle();
-
-    try {
-      const conversations = await fetchConversations(AppState.topicId);
-      AppState.chatConversations = conversations.map((c) => ({
-        id: c.id,
-        name: c.name,
-        turn_count: c.turn_count,
-        created_at: c.created_at,
-        updated_at: c.updated_at,
-        // messages loaded lazily when opened
-      }));
-    } catch (err) {
-      console.error("Failed to load conversation list:", err);
-      AppState.conversationsLoadError = true;
-    }
-    renderWorkspace();
-  }
-
-  // --- Tab toggling (unchanged) ---
-  const tabOriginal = document.getElementById("tab-original");
-  const tabCondensed = document.getElementById("tab-condensed");
-  const contentOriginal = document.getElementById("content-original");
-  const contentCondensed = document.getElementById("content-condensed");
-
-  if (tabOriginal && tabCondensed && contentOriginal && contentCondensed) {
-    tabOriginal.addEventListener("click", () => {
-      contentOriginal.classList.remove("hidden");
-      contentCondensed.classList.add("hidden");
-      tabOriginal.className =
-        "px-2 pb-4 pt-5 font-body-sm text-body-sm font-bold border-b-[3px] border-primary transition-colors text-primary";
-      tabCondensed.className =
-        "px-2 pb-4 pt-5 font-body-sm text-body-sm font-bold transition-colors border-b-[3px] border-transparent hover:text-primary text-on-surface-variant";
-    });
-
-    tabCondensed.addEventListener("click", () => {
-      contentOriginal.classList.add("hidden");
-      contentCondensed.classList.remove("hidden");
-      tabCondensed.className =
-        "px-2 pb-4 pt-5 font-body-sm text-body-sm font-bold border-b-[3px] border-primary transition-colors text-primary";
-      tabOriginal.className =
-        "px-2 pb-4 pt-5 font-body-sm text-body-sm font-bold transition-colors border-b-[3px] border-transparent hover:text-primary text-on-surface-variant";
-    });
-  }
-
-  // marks reviewed btn
-  const markReviewedBtn = document.getElementById("mark-reviewed-btn");
-  if (markReviewedBtn) {
-    markReviewedBtn.addEventListener("click", async () => {
-      const confirmed = window.confirm(
-        "Are you sure you've read this topic's notes completely?",
-      );
-      if (!confirmed) return;
-
-      markReviewedBtn.disabled = true;
-      try {
-        await markNotesReviewedOnServer(AppState.topicId);
-        showToast("You can now proceed to take a quiz.", "success");
-      } catch (err) {
-        console.error("Failed to mark notes as reviewed:", err);
-        showToast(
-          err.message || "Something went wrong. Please try again.",
-          "error",
-        );
-      } finally {
-        markReviewedBtn.disabled = false;
-      }
-    });
-  }
-
-  // --- Mobile modal open/close (unchanged) ---
-  const mobileAiAssistantBtn = document.getElementById(
-    "mobile-ai-assistant-btn",
-  );
-  const mobileAiAssistantModal = document.getElementById(
-    "mobile-ai-assistant-modal",
-  );
-  const closeMobileAiAssistantBtn = document.getElementById(
-    "close-mobile-ai-assistant-btn",
-  );
-
-  function openMobileAiAssistant() {
-    mobileAiAssistantModal.classList.remove("hidden");
-    mobileAiAssistantModal.classList.add("flex");
-    mobileAiAssistantBtn.setAttribute("aria-expanded", "true");
-
-    if (!AppState.topicId) return;
-
-    renderWorkspace();
-    const focusTarget =
-      AppState.activeView === "CHAT"
-        ? document.getElementById("mobile-ai-assistant-input")
-        : document.getElementById("mobile-new-chat-btn-secondary");
-    if (focusTarget) focusTarget.focus();
-  }
-
-  function closeMobileAiAssistant() {
-    mobileAiAssistantModal.classList.add("hidden");
-    mobileAiAssistantModal.classList.remove("flex");
-    mobileAiAssistantBtn.setAttribute("aria-expanded", "false");
-    mobileAiAssistantBtn.focus();
-  }
-
-  if (mobileAiAssistantBtn)
-    mobileAiAssistantBtn.addEventListener("click", openMobileAiAssistant);
-  if (closeMobileAiAssistantBtn)
-    closeMobileAiAssistantBtn.addEventListener("click", closeMobileAiAssistant);
-  if (mobileAiAssistantModal) {
-    mobileAiAssistantModal.addEventListener("click", (event) => {
-      if (event.target === mobileAiAssistantModal) closeMobileAiAssistant();
-    });
-  }
-  document.addEventListener("keydown", (event) => {
-    if (
-      mobileAiAssistantModal &&
-      event.key === "Escape" &&
-      !mobileAiAssistantModal.classList.contains("hidden")
-    ) {
-      closeMobileAiAssistant();
-    }
-  });
-
-  // --- New chat / setup / back navigation (desktop + mobile) ---
-  const newChatBtn = document.getElementById("new-chat-btn");
-  const newChatBtnSecondary = document.getElementById("new-chat-btn-secondary");
-  const cancelSetupBtn = document.getElementById("cancel-setup-btn");
-  const backToHistoryBtn = document.getElementById("back-to-history-btn");
-  const startConvoBtn = document.getElementById("start-convo-btn");
-  const topicInput = document.getElementById("new-chat-topic-input");
-
-  const mobileNewChatBtn = document.getElementById("mobile-new-chat-btn");
-  const mobileNewChatBtnSecondary = document.getElementById(
-    "mobile-new-chat-btn-secondary",
-  );
-  const mobileBackToHistoryBtn = document.getElementById(
-    "mobile-back-to-history-btn",
-  );
-  const mobileStartConvoBtn = document.getElementById("mobile-start-convo-btn");
-  const mobileTopicInput = document.getElementById(
-    "mobile-new-chat-topic-input",
-  );
-
-  if (newChatBtn) newChatBtn.addEventListener("click", triggerNewChatSetup);
-  if (newChatBtnSecondary)
-    newChatBtnSecondary.addEventListener("click", triggerNewChatSetup);
-  if (mobileNewChatBtn)
-    mobileNewChatBtn.addEventListener("click", triggerNewChatSetup);
-  if (mobileNewChatBtnSecondary)
-    mobileNewChatBtnSecondary.addEventListener("click", triggerNewChatSetup);
-
-  if (cancelSetupBtn)
-    cancelSetupBtn.addEventListener("click", cancelNewChatSetup);
-  if (backToHistoryBtn)
-    backToHistoryBtn.addEventListener("click", backToHistory);
-  if (mobileBackToHistoryBtn)
-    mobileBackToHistoryBtn.addEventListener("click", backToHistory);
-
-  if (startConvoBtn)
-    startConvoBtn.addEventListener("click", () => proceedToNewChat(topicInput));
-  if (mobileStartConvoBtn)
-    mobileStartConvoBtn.addEventListener("click", () =>
-      proceedToNewChat(mobileTopicInput),
-    );
-
-  // --- Submit forms ---
-  const desktopChatForm = document.getElementById("desktop-ai-assistant-form");
-  const mobileChatForm = document.getElementById("mobile-ai-assistant-form");
-  const desktopChatInput = document.getElementById(
-    "desktop-ai-assistant-input",
-  );
-  const mobileAiAssistantInput = document.getElementById(
-    "mobile-ai-assistant-input",
-  );
-
-  if (desktopChatForm) {
-    desktopChatForm.addEventListener("submit", (event) => {
-      event.preventDefault();
-      sendChatMessage(desktopChatInput);
-    });
-  }
-  if (mobileChatForm) {
-    mobileChatForm.addEventListener("submit", (event) => {
-      event.preventDefault();
-      sendChatMessage(mobileAiAssistantInput);
-    });
-  }
-
-  // --- Kebab / source-toggle menus (desktop + mobile) ---
-  document.querySelectorAll(".source-toggle-btn").forEach((btn) => {
-    btn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const menu = btn.nextElementSibling;
-      document.querySelectorAll(".source-toggle-menu").forEach((m) => {
-        if (m !== menu) m.classList.add("hidden");
-      });
-      if (menu) menu.classList.toggle("hidden");
-    });
-  });
-
-  document.querySelectorAll(".source-toggle-option").forEach((btn) => {
-    btn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      toggleSourceMode();
-    });
-  });
-
-  document.addEventListener("click", () => {
-    document
-      .querySelectorAll(".source-toggle-menu")
-      .forEach((m) => m.classList.add("hidden"));
-    document
-      .querySelectorAll(".convo-kebab-menu")
-      .forEach((m) => m.classList.add("hidden"));
-  });
-});

@@ -1,7 +1,18 @@
 <!doctype html>
-<html lang="en" class="light">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
+    <script>
+      (function () {
+        const stored = localStorage.getItem("theme");
+        const theme =
+          stored ||
+          (matchMedia("(prefers-color-scheme: dark)").matches
+            ? "dark"
+            : "light");
+        document.documentElement.classList.toggle("dark", theme === "dark");
+      })();
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Denseless - Sign Up</title>
     <script src="https://cdn.tailwindcss.com"></script>
@@ -11,16 +22,16 @@
         theme: {
           extend: {
             colors: {
-              "on-surface-variant": "#494551",
-              background: "#fdf8ff",
-              surface: "#fdf8ff",
-              primary: "#4f388a",
-              "outline-variant": "#cbc4d2",
-              "surface-container-lowest": "#ffffff",
-              "surface-container-low": "#f7f2fa",
-              error: "#ba1a1a",
-              "primary-container": "#6750a4",
-              "on-primary": "#ffffff",
+              "on-surface-variant": "var(--on-surface-variant)",
+              background: "var(--background)",
+              surface: "var(--surface)",
+              primary: "var(--primary)",
+              "outline-variant": "var(--outline-variant)",
+              "surface-container-lowest": "var(--surface-container-lowest)",
+              "surface-container-low": "var(--surface-container-low)",
+              error: "var(--error)",
+              "primary-container": "var(--primary-container)",
+              "on-primary": "var(--on-primary)",
             },
             borderRadius: {
               DEFAULT: "0.125rem",
@@ -94,6 +105,62 @@
       rel="stylesheet"
     />
     <style>
+      /* ── Light Mode ── */
+      :root {
+        --on-surface-variant: #494551;
+        --background: #fdf8ff;
+        --surface: #fdf8ff;
+        --primary: #4f388a;
+        --outline-variant: #cbc4d2;
+        --surface-container-lowest: #ffffff;
+        --surface-container-low: #f7f2fa;
+        --error: #ba1a1a;
+        --primary-container: #6750a4;
+        --on-primary: #ffffff;
+        --on-surface: #1c1b20;
+        --card-bg: #ffffff;
+        --card-border: #cbc4d2;
+        --primary-rgb: 79, 56, 138;
+        --primary-container-rgb: 103, 80, 164;
+        --error-rgb: 186, 26, 26;
+        --on-primary: #ffffff;
+        --surface-container-low: #f7f2fa;
+        --surface-container-lowest: #ffffff;
+        --outline-variant: #cbc4d2;
+        --background: #fdf8ff;
+        --on-surface: #1c1b20;
+        --on-surface-variant: #494551;
+        --error: #ba1a1a;
+        --primary-container: #6750a4;
+        --primary: #4f388a;
+        --surface: #fdf8ff;
+        --on-primary: #ffffff;
+        --surface-container-high: #ebe6ee;
+        --surface-container: #f1ecf4;
+      }
+
+      /* ── Dark Mode (blue‑neutral) ── */
+      html.dark {
+        --background: #0d1117;
+        --surface: #161b22;
+        --primary: #58a6ff;
+        --outline-variant: #30363d;
+        --surface-container-lowest: #161b22;
+        --surface-container-low: #1c2333;
+        --error: #f85149;
+        --primary-container: #1f3a6b;
+        --on-primary: #0a1a2e;
+        --card-bg: #161b22;
+        --card-border: #30363d;
+        --on-surface: #f0f6fc;
+        --on-surface-variant: #8b949e;
+        --primary-rgb: 88, 166, 255;
+        --primary-container-rgb: 31, 58, 107;
+        --error-rgb: 248, 81, 73;
+        --surface-container-high: #283042;
+        --surface-container: #21283b;
+      }
+
       .material-symbols-outlined {
         font-variation-settings:
           "FILL" 0,
@@ -109,11 +176,134 @@
         scrollbar-width: none;
         -ms-overflow-style: none;
       }
+
+      /* Smooth transitions */
+      body,
+      body *:not(.theme-icon) {
+        transition:
+          background-color 0.25s ease,
+          border-color 0.25s ease,
+          color 0.25s ease,
+          box-shadow 0.25s ease;
+      }
+
+      .theme-icon {
+        position: absolute;
+        transition:
+          transform 0.4s cubic-bezier(0.4, 0, 0.2, 1),
+          opacity 0.3s ease;
+      }
+      .theme-icon-light {
+        opacity: 1;
+        transform: rotate(0deg) scale(1);
+      }
+      .theme-icon-dark {
+        opacity: 0;
+        transform: rotate(90deg) scale(0.5);
+      }
+      html.dark .theme-icon-light {
+        opacity: 0;
+        transform: rotate(-90deg) scale(0.5);
+      }
+      html.dark .theme-icon-dark {
+        opacity: 1;
+        transform: rotate(0deg) scale(1);
+      }
+
+      /* Override Tailwind classes with variables */
+      .bg-primary-container\/10 {
+        background-color: rgba(var(--primary-container-rgb), 0.1);
+      }
+      .text-primary {
+        color: var(--primary);
+      }
+      .bg-primary {
+        background-color: var(--primary);
+      }
+      .border-primary {
+        border-color: var(--primary);
+      }
+      .text-error {
+        color: var(--error);
+      }
+      .text-on-primary {
+        color: var(--on-primary);
+      }
+      .focus\:ring-primary:focus {
+        --tw-ring-color: var(--primary);
+      }
+      .bg-surface-container-low {
+        background-color: var(--surface-container-low);
+      }
+      .bg-surface-container-lowest {
+        background-color: var(--surface-container-lowest);
+      }
+      .border-outline-variant {
+        border-color: var(--outline-variant);
+      }
+      .text-on-surface-variant {
+        color: var(--on-surface-variant);
+      }
+      .text-on-surface {
+        color: var(--on-surface);
+      }
+      .bg-background {
+        background-color: var(--background);
+      }
+      .shadow-sm {
+        --tw-shadow-color: rgba(0, 0, 0, 0.05);
+      }
+      .shadow-xl {
+        --tw-shadow-color: rgba(0, 0, 0, 0.1);
+      }
+      .hover\:underline:hover {
+        text-decoration: underline;
+      }
+      .hover\:opacity-90:hover {
+        opacity: 0.9;
+      }
+      .bg-surface-container-lowest {
+        background-color: var(--surface-container-lowest);
+      }
+
+      /* Floating theme toggle */
+      .theme-toggle-float {
+        position: fixed;
+        top: 1rem;
+        right: 1rem;
+        z-index: 100;
+        background: var(--surface-container-lowest);
+        border: 1px solid var(--outline-variant);
+        border-radius: 9999px;
+        padding: 0.5rem;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+        transition:
+          background 0.25s ease,
+          border-color 0.25s ease;
+        cursor: pointer;
+      }
+      .theme-toggle-float:hover {
+        background: var(--surface-container-low);
+      }
     </style>
   </head>
   <body
     class="bg-background text-on-surface font-body-md min-h-screen flex items-center justify-center p-md"
   >
+    <!-- Floating Theme Toggle -->
+    <button
+      id="theme-toggle"
+      aria-label="Toggle dark mode"
+      class="theme-toggle-float flex items-center justify-center relative w-10 h-10"
+    >
+      <span class="material-symbols-outlined theme-icon theme-icon-light"
+        >light_mode</span
+      >
+      <span class="material-symbols-outlined theme-icon theme-icon-dark"
+        >dark_mode</span
+      >
+    </button>
+
     <div
       class="w-full max-w-md bg-surface-container-lowest border border-outline-variant rounded-xl shadow-xl overflow-hidden p-lg flex flex-col gap-lg animate-in fade-in zoom-in duration-300"
     >
@@ -291,6 +481,18 @@
         >
       </div>
     </div>
+
+    <script>
+      // ── Theme toggle ──
+      document.addEventListener("DOMContentLoaded", async () => {
+        document
+          .getElementById("theme-toggle")
+          ?.addEventListener("click", () => {
+            const isDark = document.documentElement.classList.toggle("dark");
+            localStorage.setItem("theme", isDark ? "dark" : "light");
+          });
+      });
+    </script>
+    <script src="{{ url_for('static', path='js/auth.js') }}"></script>
   </body>
-  <script src="{{ url_for('static', path='js/auth.js') }}"></script>
 </html>

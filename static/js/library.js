@@ -6,6 +6,11 @@ let activeTab = "all"; // NEW: Track the selected tab
 const activePolls = {};
 
 document.addEventListener("DOMContentLoaded", () => {
+  // ── Theme toggle ──
+  document.getElementById("theme-toggle")?.addEventListener("click", () => {
+    const isDark = document.documentElement.classList.toggle("dark");
+    localStorage.setItem("theme", isDark ? "dark" : "light");
+  });
   // =========================================================================
   // COURSE SEARCH FILTER
   // =========================================================================
@@ -256,22 +261,22 @@ document.addEventListener("DOMContentLoaded", () => {
   // --- 6. Hook into your existing course click handler ---
   courseButtons.forEach((btn) => {
     btn.addEventListener("click", async (e) => {
-      // 1. UI Updates: reset all buttons to unselected state
+      // 1. Reset all buttons to unselected state
       courseButtons.forEach((b) => {
-        b.classList.remove("bg-primary-fixed", "border-primary-fixed-dim");
+        b.classList.remove("selected");
         b.querySelector(".chevron-icon").classList.add("hidden");
         b.querySelector(".chevron-icon").classList.remove("text-primary");
-
         const title = b.querySelector(".course-title");
         title.classList.remove("font-semibold");
-
         const count = b.querySelector(".course-topic-count");
-        if (count) count.classList.remove("text-primary");
-        if (count) count.classList.add("text-on-surface-variant");
+        if (count) {
+          count.classList.remove("text-primary");
+          count.classList.add("text-on-surface-variant");
+        }
       });
 
       // Apply selected state to the clicked button
-      btn.classList.add("bg-primary-fixed", "border-primary-fixed-dim");
+      btn.classList.add("selected");
 
       const chevron = btn.querySelector(".chevron-icon");
       chevron.classList.remove("hidden");

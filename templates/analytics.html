@@ -1,7 +1,18 @@
 <!doctype html>
-<html lang="en" class="light">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
+    <script>
+      (function () {
+        const stored = localStorage.getItem("theme");
+        const theme =
+          stored ||
+          (matchMedia("(prefers-color-scheme: dark)").matches
+            ? "dark"
+            : "light");
+        document.documentElement.classList.toggle("dark", theme === "dark");
+      })();
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Denseless - Analytics & Profile</title>
     <script src="https://cdn.tailwindcss.com"></script>
@@ -11,53 +22,53 @@
         theme: {
           extend: {
             colors: {
-              "on-surface-variant": "#494551",
-              "tertiary-fixed-dim": "#e7c365",
-              "error-container": "#ffdad6",
-              "surface-container-high": "#ebe6ee",
-              "on-primary-fixed": "#22005d",
-              "on-tertiary-fixed": "#241a00",
-              background: "#fdf8ff",
-              "on-error-container": "#93000a",
-              "secondary-container": "#e0d4fd",
-              "primary-fixed": "#e9ddff",
-              "secondary-fixed-dim": "#cdc0e8",
-              "inverse-on-surface": "#f4eff7",
-              "surface-variant": "#e6e1e9",
-              "surface-container": "#f1ecf4",
-              tertiary: "#765b00",
-              "surface-container-lowest": "#ffffff",
-              "surface-tint": "#6750a4",
-              "primary-fixed-dim": "#cfbdff",
-              "outline-variant": "#cbc4d2",
-              primary: "#4f388a",
-              "tertiary-fixed": "#ffdf93",
-              "on-secondary-fixed-variant": "#4a4263",
-              "on-background": "#1c1b20",
-              "surface-dim": "#ddd8e0",
-              "on-primary-container": "#e0d2ff",
-              surface: "#fdf8ff",
-              "surface-container-low": "#f7f2fa",
-              "on-tertiary-fixed-variant": "#594400",
-              outline: "#7a7582",
-              "on-secondary": "#ffffff",
-              "on-tertiary": "#ffffff",
-              "tertiary-container": "#c9a74d",
-              "secondary-fixed": "#e8ddff",
-              "on-tertiary-container": "#503d00",
-              error: "#ba1a1a",
-              "primary-container": "#6750a4",
-              "on-error": "#ffffff",
-              "on-secondary-container": "#635a7c",
-              "inverse-surface": "#312f35",
-              secondary: "#63597c",
-              "inverse-primary": "#cfbdff",
-              "on-primary-fixed-variant": "#4e378a",
-              "surface-bright": "#fdf8ff",
-              "on-secondary-fixed": "#1e1635",
-              "surface-container-highest": "#e6e1e9",
-              "on-surface": "#1c1b20",
-              "on-primary": "#ffffff",
+              "on-surface-variant": "var(--on-surface-variant)",
+              "tertiary-fixed-dim": "var(--tertiary-fixed-dim)",
+              "error-container": "var(--error-container)",
+              "surface-container-high": "var(--surface-container-high)",
+              "on-primary-fixed": "var(--on-primary-fixed)",
+              "on-tertiary-fixed": "var(--on-tertiary-fixed)",
+              background: "var(--background)",
+              "on-error-container": "var(--on-error-container)",
+              "secondary-container": "var(--secondary-container)",
+              "primary-fixed": "var(--primary-fixed)",
+              "secondary-fixed-dim": "var(--secondary-fixed-dim)",
+              "inverse-on-surface": "var(--inverse-on-surface)",
+              "surface-variant": "var(--surface-variant)",
+              "surface-container": "var(--surface-container)",
+              tertiary: "var(--tertiary)",
+              "surface-container-lowest": "var(--surface-container-lowest)",
+              "surface-tint": "var(--surface-tint)",
+              "primary-fixed-dim": "var(--primary-fixed-dim)",
+              "outline-variant": "var(--outline-variant)",
+              primary: "var(--primary)",
+              "tertiary-fixed": "var(--tertiary-fixed)",
+              "on-secondary-fixed-variant": "var(--on-secondary-fixed-variant)",
+              "on-background": "var(--on-background)",
+              "surface-dim": "var(--surface-dim)",
+              "on-primary-container": "var(--on-primary-container)",
+              surface: "var(--surface)",
+              "surface-container-low": "var(--surface-container-low)",
+              "on-tertiary-fixed-variant": "var(--on-tertiary-fixed-variant)",
+              outline: "var(--outline)",
+              "on-secondary": "var(--on-secondary)",
+              "on-tertiary": "var(--on-tertiary)",
+              "tertiary-container": "var(--tertiary-container)",
+              "secondary-fixed": "var(--secondary-fixed)",
+              "on-tertiary-container": "var(--on-tertiary-container)",
+              error: "var(--error)",
+              "primary-container": "var(--primary-container)",
+              "on-error": "var(--on-error)",
+              "on-secondary-container": "var(--on-secondary-container)",
+              "inverse-surface": "var(--inverse-surface)",
+              secondary: "var(--secondary)",
+              "inverse-primary": "var(--inverse-primary)",
+              "on-primary-fixed-variant": "var(--on-primary-fixed-variant)",
+              "surface-bright": "var(--surface-bright)",
+              "on-secondary-fixed": "var(--on-secondary-fixed)",
+              "surface-container-highest": "var(--surface-container-highest)",
+              "on-surface": "var(--on-surface)",
+              "on-primary": "var(--on-primary)",
             },
             borderRadius: {
               DEFAULT: "0.125rem",
@@ -135,12 +146,160 @@
       rel="stylesheet"
     />
     <style>
+      /* ── Light Mode (unchanged) ── */
+      :root {
+        --on-surface-variant: #494551;
+        --tertiary-fixed-dim: #e7c365;
+        --error-container: #ffdad6;
+        --surface-container-high: #ebe6ee;
+        --on-primary-fixed: #22005d;
+        --on-tertiary-fixed: #241a00;
+        --background: #fdf8ff;
+        --on-error-container: #93000a;
+        --secondary-container: #e0d4fd;
+        --primary-fixed: #e9ddff;
+        --secondary-fixed-dim: #cdc0e8;
+        --inverse-on-surface: #f4eff7;
+        --surface-variant: #e6e1e9;
+        --surface-container: #f1ecf4;
+        --tertiary: #765b00;
+        --surface-container-lowest: #ffffff;
+        --surface-tint: #6750a4;
+        --primary-fixed-dim: #cfbdff;
+        --outline-variant: #cbc4d2;
+        --primary: #4f388a;
+        --tertiary-fixed: #ffdf93;
+        --on-secondary-fixed-variant: #4a4263;
+        --on-background: #1c1b20;
+        --surface-dim: #ddd8e0;
+        --on-primary-container: #e0d2ff;
+        --surface: #fdf8ff;
+        --surface-container-low: #f7f2fa;
+        --on-tertiary-fixed-variant: #594400;
+        --outline: #7a7582;
+        --on-secondary: #ffffff;
+        --on-tertiary: #ffffff;
+        --tertiary-container: #c9a74d;
+        --secondary-fixed: #e8ddff;
+        --on-tertiary-container: #503d00;
+        --error: #ba1a1a;
+        --primary-container: #6750a4;
+        --on-error: #ffffff;
+        --on-secondary-container: #635a7c;
+        --inverse-surface: #312f35;
+        --secondary: #63597c;
+        --inverse-primary: #cfbdff;
+        --on-primary-fixed-variant: #4e378a;
+        --surface-bright: #fdf8ff;
+        --on-secondary-fixed: #1e1635;
+        --surface-container-highest: #e6e1e9;
+        --on-surface: #1c1b20;
+        --on-primary: #ffffff;
+        --card-bg: #ffffff;
+        --card-border: #cbc4d2;
+        --primary-container-rgb: 103, 80, 164;
+      }
+
+      /* ── Dark Mode (locked blue‑neutral palette) ── */
+      html.dark {
+        --background: #0d1117;
+        --surface-dim: #0d1117;
+        --surface-container-lowest: #161b22;
+        --surface-container-low: #1c2333;
+        --surface-container: #21283b;
+        --surface-container-high: #283042;
+        --surface-container-highest: #30384d;
+        --surface: #161b22;
+        --surface-bright: #4a5578;
+        --primary: #58a6ff;
+        --on-primary: #0a1a2e;
+        --primary-container: #1f3a6b;
+        --on-primary-container: #d0e6ff;
+        --primary-fixed: #d0e6ff;
+        --primary-fixed-dim: #58a6ff;
+        --on-primary-fixed: #0a1a2e;
+        --on-primary-fixed-variant: #1f3a6b;
+        --surface-tint: #58a6ff;
+        --secondary: #8b949e;
+        --on-secondary: #1a202a;
+        --secondary-container: #30363d;
+        --on-secondary-container: #e6edf3;
+        --secondary-fixed: #e6edf3;
+        --secondary-fixed-dim: #8b949e;
+        --on-secondary-fixed: #1a202a;
+        --on-secondary-fixed-variant: #4a5260;
+        --tertiary: #f0a500;
+        --on-tertiary: #241a00;
+        --tertiary-container: #b8860b;
+        --on-tertiary-container: #fef0d0;
+        --tertiary-fixed: #f0a500;
+        --tertiary-fixed-dim: #c4890a;
+        --on-tertiary-fixed: #241a00;
+        --on-tertiary-fixed-variant: #6b4f00;
+        --on-background: #e6edf3;
+        --on-surface: #f0f6fc;
+        --on-surface-variant: #8b949e;
+        --inverse-surface: #e6edf3;
+        --inverse-on-surface: #161b22;
+        --inverse-primary: #1f3a6b;
+        --error: #f85149;
+        --on-error: #3b0a0a;
+        --error-container: #9e1a1a;
+        --on-error-container: #fdd9d9;
+        --outline: #4a5260;
+        --outline-variant: #30363d;
+        --surface-variant: #2d3348;
+        --card-bg: #161b22;
+        --card-border: #30363d;
+        --primary-container-rgb: 31, 58, 107;
+        --on-primary-container: #d0e6ff;
+        --on-error-container: #fdd9d9;
+        --tertiary-fixed-dim: #c4890a;
+        --secondary-fixed-dim: #8b949e;
+        --primary-fixed-dim: #58a6ff;
+        --on-secondary-fixed-variant: #4a5260;
+        --on-tertiary-fixed-variant: #6b4f00;
+      }
+
+      /* Smooth transitions */
+      body,
+      body *:not(.theme-icon) {
+        transition:
+          background-color 0.25s ease,
+          border-color 0.25s ease,
+          color 0.25s ease,
+          box-shadow 0.25s ease;
+      }
+
       .material-symbols-outlined {
         font-variation-settings:
           "FILL" 0,
           "wght" 400,
           "GRAD" 0,
           "opsz" 24;
+      }
+
+      .theme-icon {
+        position: absolute;
+        transition:
+          transform 0.4s cubic-bezier(0.4, 0, 0.2, 1),
+          opacity 0.3s ease;
+      }
+      .theme-icon-light {
+        opacity: 1;
+        transform: rotate(0deg) scale(1);
+      }
+      .theme-icon-dark {
+        opacity: 0;
+        transform: rotate(90deg) scale(0.5);
+      }
+      html.dark .theme-icon-light {
+        opacity: 0;
+        transform: rotate(-90deg) scale(0.5);
+      }
+      html.dark .theme-icon-dark {
+        opacity: 1;
+        transform: rotate(0deg) scale(1);
       }
 
       ::-webkit-scrollbar {
@@ -220,12 +379,99 @@
         visibility: visible;
       }
 
-      /* Level 1 Container Depth */
+      /* Level 1 Container – uses CSS variables for theme */
       .level-1-container {
-        border: 1px solid #cbc4d2;
-        background-color: #ffffff;
+        border: 1px solid var(--card-border, #cbc4d2);
+        background-color: var(--card-bg, #ffffff);
         border-radius: 0.75rem;
         box-shadow: none;
+      }
+
+      /* ── Override Tailwind opacity classes with variables ── */
+      .bg-primary-container\/10 {
+        background-color: rgba(var(--primary-container-rgb), 0.1);
+      }
+      .bg-primary-container\/20 {
+        background-color: rgba(var(--primary-container-rgb), 0.2);
+      }
+      .bg-primary-container\/5 {
+        background-color: rgba(var(--primary-container-rgb), 0.05);
+      }
+      /* For border-primary, etc., they use the variable already */
+      .text-primary {
+        color: var(--primary);
+      }
+      .bg-primary {
+        background-color: var(--primary);
+      }
+      .border-primary {
+        border-color: var(--primary);
+      }
+      .text-error {
+        color: var(--error);
+      }
+      .bg-error-container {
+        background-color: var(--error-container);
+      }
+      .text-on-error-container {
+        color: var(--on-error-container);
+      }
+      .text-on-primary-container {
+        color: var(--on-primary-container);
+      }
+      .bg-primary-container {
+        background-color: var(--primary-container);
+      }
+      .text-primary-container {
+        color: var(--primary-container);
+      }
+      .text-on-primary {
+        color: var(--on-primary);
+      }
+      .focus\:ring-primary:focus {
+        --tw-ring-color: var(--primary);
+      }
+      .hover\:bg-surface-container:hover {
+        background-color: var(--surface-container);
+      }
+      .hover\:bg-surface-container-low:hover {
+        background-color: var(--surface-container-low);
+      }
+      .bg-surface-container-low {
+        background-color: var(--surface-container-low);
+      }
+      .bg-surface-container-lowest {
+        background-color: var(--surface-container-lowest);
+      }
+      .bg-surface-container {
+        background-color: var(--surface-container);
+      }
+      .border-outline-variant {
+        border-color: var(--outline-variant);
+      }
+      .text-outline {
+        color: var(--outline);
+      }
+      .text-on-surface-variant {
+        color: var(--on-surface-variant);
+      }
+      .text-on-surface {
+        color: var(--on-surface);
+      }
+      .text-on-background {
+        color: var(--on-background);
+      }
+      .bg-background {
+        background-color: var(--background);
+      }
+      .bg-surface {
+        background-color: var(--surface);
+      }
+      .hover\:bg-surface-container-high:hover {
+        background-color: var(--surface-container-high);
+      }
+      .hover\:text-primary-container:hover {
+        color: var(--primary-container);
       }
     </style>
   </head>
@@ -692,6 +938,21 @@
               >{{ tokens_remaining }} Tokens Remaining</span
             >
           </div>
+
+          <!-- Theme Toggle -->
+          <button
+            id="theme-toggle"
+            aria-label="Toggle dark mode"
+            class="relative w-9 h-9 flex items-center justify-center rounded-full text-on-surface-variant hover:bg-surface-container-high transition-colors overflow-hidden"
+          >
+            <span class="material-symbols-outlined theme-icon theme-icon-light"
+              >light_mode</span
+            >
+            <span class="material-symbols-outlined theme-icon theme-icon-dark"
+              >dark_mode</span
+            >
+          </button>
+
           <!-- Account -->
           <button
             class="text-on-surface-variant hover:bg-surface-container-high transition-colors p-xs rounded-full"
@@ -942,6 +1203,12 @@
       {{ courses | tojson | safe }}
     </script>
     <script>
+      // ── Theme toggle ──
+      document.getElementById("theme-toggle")?.addEventListener("click", () => {
+        const isDark = document.documentElement.classList.toggle("dark");
+        localStorage.setItem("theme", isDark ? "dark" : "light");
+      });
+
       // =========================================================================
       // DENSELESS — ANALYTICS STATE ENGINE
       // =========================================================================
@@ -955,6 +1222,153 @@
         },
       };
 
+      // =========================================================================
+      // INIT & EVENT LISTENERS
+      // =========================================================================
+      document.addEventListener("DOMContentLoaded", () => {
+        // ── Theme toggle ──
+        document
+          .getElementById("theme-toggle")
+          ?.addEventListener("click", () => {
+            const isDark = document.documentElement.classList.toggle("dark");
+            localStorage.setItem("theme", isDark ? "dark" : "light");
+          });
+
+        // 1. Hydrate AppState from Jinja2 injected JSON
+        const coursesDataScript = document.getElementById("courses-data");
+        if (coursesDataScript) {
+          try {
+            AppState.courses = JSON.parse(coursesDataScript.textContent);
+          } catch (e) {
+            console.error("Failed to parse courses data:", e);
+          }
+        }
+
+        // Render the UI
+        renderAnalytics();
+
+        // 2. Setup Learning Pace Listeners
+        // Note: Ensure your HTML inputs have value="fast", value="average", value="slow"
+        document.querySelectorAll('input[name="pace"]').forEach((radio) => {
+          radio.addEventListener("change", (e) => {
+            if (e.target.checked) {
+              updateLearningPace(e.target.value);
+            }
+          });
+        });
+
+        // 3. Topic Modal Close Handlers
+        const topicModal = document.getElementById("topic-modal-overlay");
+        window.closeTopicModal = function () {
+          if (topicModal) {
+            topicModal.classList.add("opacity-0");
+            setTimeout(() => {
+              topicModal.classList.add("hidden");
+            }, 300);
+          }
+        };
+        document
+          .getElementById("close-topic-modal")
+          ?.addEventListener("click", closeTopicModal);
+        document
+          .getElementById("dismiss-topic-modal")
+          ?.addEventListener("click", closeTopicModal);
+
+        // --- Token Modal Open/Close Logic ---
+        const tokenModal = document.getElementById("token-modal-overlay");
+        const viewAllTokensBtn = document.getElementById("view-all-tokens");
+        const tokenBadgeContainer = document.getElementById(
+          "header-token-badge-container",
+        );
+        const closeTokenBtn = document.getElementById("close-token-modal");
+
+        function openTokenModal() {
+          if (tokenModal) {
+            tokenModal.classList.remove("hidden");
+            // Tiny timeout ensures the display:block applies before fading in opacity
+            setTimeout(() => {
+              tokenModal.classList.remove("opacity-0");
+            }, 10);
+          }
+        }
+
+        function closeTokenModal() {
+          if (tokenModal) {
+            tokenModal.classList.add("opacity-0");
+            setTimeout(() => {
+              tokenModal.classList.add("hidden");
+            }, 300);
+          }
+        }
+
+        // Bind the click events to the buttons
+        if (viewAllTokensBtn)
+          viewAllTokensBtn.addEventListener("click", openTokenModal);
+        if (closeTokenBtn)
+          closeTokenBtn.addEventListener("click", closeTokenModal);
+
+        // 4. Token History Modal Range Fetcher
+        const applyTokenDateRangeBtn = document.getElementById(
+          "apply-token-date-range",
+        );
+        const tokenRangeStart = document.getElementById("token-range-start");
+        const tokenRangeEnd = document.getElementById("token-range-end");
+        const tokenDateRangeMessage = document.getElementById(
+          "token-date-range-message",
+        );
+        const timelineCont = document.getElementById("timeline-container");
+
+        if (applyTokenDateRangeBtn) {
+          applyTokenDateRangeBtn.addEventListener("click", async () => {
+            const start = tokenRangeStart.value;
+            const end = tokenRangeEnd.value;
+
+            if (!start || !end) {
+              tokenDateRangeMessage.textContent =
+                "Select both a start and end date.";
+              return;
+            }
+            if (start > end) {
+              tokenDateRangeMessage.textContent =
+                "The start date must be on or before the end date.";
+              return;
+            }
+
+            tokenDateRangeMessage.textContent = "Loading...";
+
+            const data = await fetchTokenTimeline(start, end);
+            if (!data) return; // Error handled in fetch func
+
+            tokenDateRangeMessage.textContent = "";
+            timelineCont.innerHTML = "";
+
+            if (data.token_history.length === 0) {
+              timelineCont.classList.remove("border-l-2", "pl-6");
+              timelineCont.innerHTML =
+                '<p class="py-md text-center font-body-sm text-on-surface-variant">No token activity found in this date range.</p>';
+            } else {
+              timelineCont.classList.add("border-l-2", "pl-6");
+              data.token_history.forEach((entry) => {
+                const item = document.createElement("div");
+                item.className = "relative";
+                item.innerHTML = `
+            <span class="absolute -left-[31px] top-1 bg-primary text-on-primary w-4 h-4 rounded-full flex items-center justify-center border-2 border-surface"></span>
+            <div class="bg-surface-container-low border border-outline-variant rounded-xl p-sm">
+              <div class="flex justify-between items-center">
+                <span class="font-body-sm text-body-sm font-semibold text-on-surface">${entry.date}</span>
+                <span class="font-label-caps text-label-caps text-primary bg-primary/10 px-sm py-[2px] rounded-full font-bold">${entry.total_tokens.toLocaleString()} total</span>
+              </div>
+              <div class="grid grid-cols-2 gap-sm mt-xs font-body-sm text-body-sm text-on-surface-variant">
+                <div>Input: <strong class="text-on-surface">${entry.input_tokens.toLocaleString()}</strong></div>
+                <div>Output: <strong class="text-on-surface">${entry.output_tokens.toLocaleString()}</strong></div>
+              </div>
+            </div>`;
+                timelineCont.appendChild(item);
+              });
+            }
+          });
+        }
+      });
       // =========================================================================
       // DATA FETCHING & API CALLS
       // =========================================================================
@@ -1142,146 +1556,6 @@
           topicRows.appendChild(inner);
         }
       }
-
-      // =========================================================================
-      // INIT & EVENT LISTENERS
-      // =========================================================================
-      document.addEventListener("DOMContentLoaded", () => {
-        // 1. Hydrate AppState from Jinja2 injected JSON
-        const coursesDataScript = document.getElementById("courses-data");
-        if (coursesDataScript) {
-          try {
-            AppState.courses = JSON.parse(coursesDataScript.textContent);
-          } catch (e) {
-            console.error("Failed to parse courses data:", e);
-          }
-        }
-
-        // Render the UI
-        renderAnalytics();
-
-        // 2. Setup Learning Pace Listeners
-        // Note: Ensure your HTML inputs have value="fast", value="average", value="slow"
-        document.querySelectorAll('input[name="pace"]').forEach((radio) => {
-          radio.addEventListener("change", (e) => {
-            if (e.target.checked) {
-              updateLearningPace(e.target.value);
-            }
-          });
-        });
-
-        // 3. Topic Modal Close Handlers
-        const topicModal = document.getElementById("topic-modal-overlay");
-        window.closeTopicModal = function () {
-          if (topicModal) {
-            topicModal.classList.add("opacity-0");
-            setTimeout(() => {
-              topicModal.classList.add("hidden");
-            }, 300);
-          }
-        };
-        document
-          .getElementById("close-topic-modal")
-          ?.addEventListener("click", closeTopicModal);
-        document
-          .getElementById("dismiss-topic-modal")
-          ?.addEventListener("click", closeTopicModal);
-
-        // --- Token Modal Open/Close Logic ---
-        const tokenModal = document.getElementById("token-modal-overlay");
-        const viewAllTokensBtn = document.getElementById("view-all-tokens");
-        const tokenBadgeContainer = document.getElementById(
-          "header-token-badge-container",
-        );
-        const closeTokenBtn = document.getElementById("close-token-modal");
-
-        function openTokenModal() {
-          if (tokenModal) {
-            tokenModal.classList.remove("hidden");
-            // Tiny timeout ensures the display:block applies before fading in opacity
-            setTimeout(() => {
-              tokenModal.classList.remove("opacity-0");
-            }, 10);
-          }
-        }
-
-        function closeTokenModal() {
-          if (tokenModal) {
-            tokenModal.classList.add("opacity-0");
-            setTimeout(() => {
-              tokenModal.classList.add("hidden");
-            }, 300);
-          }
-        }
-
-        // Bind the click events to the buttons
-        if (viewAllTokensBtn)
-          viewAllTokensBtn.addEventListener("click", openTokenModal);
-        if (closeTokenBtn)
-          closeTokenBtn.addEventListener("click", closeTokenModal);
-
-        // 4. Token History Modal Range Fetcher
-        const applyTokenDateRangeBtn = document.getElementById(
-          "apply-token-date-range",
-        );
-        const tokenRangeStart = document.getElementById("token-range-start");
-        const tokenRangeEnd = document.getElementById("token-range-end");
-        const tokenDateRangeMessage = document.getElementById(
-          "token-date-range-message",
-        );
-        const timelineCont = document.getElementById("timeline-container");
-
-        if (applyTokenDateRangeBtn) {
-          applyTokenDateRangeBtn.addEventListener("click", async () => {
-            const start = tokenRangeStart.value;
-            const end = tokenRangeEnd.value;
-
-            if (!start || !end) {
-              tokenDateRangeMessage.textContent =
-                "Select both a start and end date.";
-              return;
-            }
-            if (start > end) {
-              tokenDateRangeMessage.textContent =
-                "The start date must be on or before the end date.";
-              return;
-            }
-
-            tokenDateRangeMessage.textContent = "Loading...";
-
-            const data = await fetchTokenTimeline(start, end);
-            if (!data) return; // Error handled in fetch func
-
-            tokenDateRangeMessage.textContent = "";
-            timelineCont.innerHTML = "";
-
-            if (data.token_history.length === 0) {
-              timelineCont.classList.remove("border-l-2", "pl-6");
-              timelineCont.innerHTML =
-                '<p class="py-md text-center font-body-sm text-on-surface-variant">No token activity found in this date range.</p>';
-            } else {
-              timelineCont.classList.add("border-l-2", "pl-6");
-              data.token_history.forEach((entry) => {
-                const item = document.createElement("div");
-                item.className = "relative";
-                item.innerHTML = `
-            <span class="absolute -left-[31px] top-1 bg-primary text-on-primary w-4 h-4 rounded-full flex items-center justify-center border-2 border-surface"></span>
-            <div class="bg-surface-container-low border border-outline-variant rounded-xl p-sm">
-              <div class="flex justify-between items-center">
-                <span class="font-body-sm text-body-sm font-semibold text-on-surface">${entry.date}</span>
-                <span class="font-label-caps text-label-caps text-primary bg-primary/10 px-sm py-[2px] rounded-full font-bold">${entry.total_tokens.toLocaleString()} total</span>
-              </div>
-              <div class="grid grid-cols-2 gap-sm mt-xs font-body-sm text-body-sm text-on-surface-variant">
-                <div>Input: <strong class="text-on-surface">${entry.input_tokens.toLocaleString()}</strong></div>
-                <div>Output: <strong class="text-on-surface">${entry.output_tokens.toLocaleString()}</strong></div>
-              </div>
-            </div>`;
-                timelineCont.appendChild(item);
-              });
-            }
-          });
-        }
-      });
     </script>
     <script src="/static/js/app.js"></script>
   </body>

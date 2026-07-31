@@ -51,15 +51,13 @@ logger = logging.getLogger(__name__)
 async def serve_signup_page(request: Request):
     # TO ENABLE IN FUTURE: Uncomment the lines below and delete the HTMLResponse return.
 
-    # return templates.TemplateResponse(
-    #     request=request,
-    #     name="signup.html",
-    #     context={"request": request}
-    # )
-    return HTMLResponse(
-        content="<h1 style='text-align: center; margin-top: 20%; font-family: sans-serif;'>Signup is unavailable at this time.</h1>",
-        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+    return templates.TemplateResponse(
+        request=request, name="signup.html", context={"request": request}
     )
+    # return HTMLResponse(
+    #     content="<h1 style='text-align: center; margin-top: 20%; font-family: sans-serif;'>Signup is unavailable at this time.</h1>",
+    #     status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+    # )
 
 
 @router.post(
