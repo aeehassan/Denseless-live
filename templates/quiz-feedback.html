@@ -1,0 +1,448 @@
+<!doctype html>
+<html lang="en" class="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Denseless - Quiz Feedback</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = {
+        darkMode: "class",
+        theme: {
+          extend: {
+            colors: {
+              "on-surface-variant": "#494551",
+              "tertiary-fixed-dim": "#e7c365",
+              "error-container": "#ffdad6",
+              "surface-container-high": "#ebe6ee",
+              "on-primary-fixed": "#22005d",
+              "on-tertiary-fixed": "#241a00",
+              background: "#fdf8ff",
+              "on-error-container": "#93000a",
+              "secondary-container": "#e0d4fd",
+              "primary-fixed": "#e9ddff",
+              "secondary-fixed-dim": "#cdc0e8",
+              "inverse-on-surface": "#f4eff7",
+              "surface-variant": "#e6e1e9",
+              "surface-container": "#f1ecf4",
+              tertiary: "#765b00",
+              "surface-container-lowest": "#ffffff",
+              "surface-tint": "#6750a4",
+              "primary-fixed-dim": "#cfbdff",
+              "outline-variant": "#cbc4d2",
+              primary: "#4f388a",
+              "tertiary-fixed": "#ffdf93",
+              "on-secondary-fixed-variant": "#4a4263",
+              "on-background": "#1c1b20",
+              "surface-dim": "#ddd8e0",
+              "on-primary-container": "#e0d2ff",
+              surface: "#fdf8ff",
+              "surface-container-low": "#f7f2fa",
+              "on-tertiary-fixed-variant": "#594400",
+              outline: "#7a7582",
+              "on-secondary": "#ffffff",
+              "on-tertiary": "#ffffff",
+              "tertiary-container": "#c9a74d",
+              "secondary-fixed": "#e8ddff",
+              "on-tertiary-container": "#503d00",
+              error: "#ba1a1a",
+              "primary-container": "#6750a4",
+              "on-error": "#ffffff",
+              "on-secondary-container": "#635a7c",
+              "inverse-surface": "#312f35",
+              secondary: "#63597c",
+              "inverse-primary": "#cfbdff",
+              "on-primary-fixed-variant": "#4e378a",
+              "surface-bright": "#fdf8ff",
+              "on-secondary-fixed": "#1e1635",
+              "surface-container-highest": "#e6e1e9",
+              "on-surface": "#1c1b20",
+              "on-primary": "#ffffff",
+            },
+            borderRadius: {
+              DEFAULT: "0.125rem",
+              lg: "0.25rem",
+              xl: "0.5rem",
+              full: "0.75rem",
+            },
+            spacing: {
+              xl: "80px",
+              base: "4px",
+              margin: "40px",
+              md: "24px",
+              sm: "16px",
+              gutter: "24px",
+              xs: "8px",
+              lg: "48px",
+            },
+            fontFamily: {
+              "body-lg": ["Roboto"],
+              h2: ["Inter"],
+              "body-md": ["Roboto"],
+              h1: ["Inter"],
+              "body-sm": ["Roboto"],
+              "label-caps": ["Nunito"],
+              h3: ["Inter"],
+            },
+            fontSize: {
+              "label-caps": [
+                "12px",
+                { lineHeight: "1", letterSpacing: "0.05em", fontWeight: "600" },
+              ],
+              "body-md": [
+                "16px",
+                { lineHeight: "1.6", letterSpacing: "0", fontWeight: "400" },
+              ],
+              "body-lg": [
+                "18px",
+                { lineHeight: "1.6", letterSpacing: "0", fontWeight: "400" },
+              ],
+              h3: [
+                "24px",
+                { lineHeight: "1.4", letterSpacing: "0", fontWeight: "600" },
+              ],
+              h1: [
+                "40px",
+                {
+                  lineHeight: "1.2",
+                  letterSpacing: "-0.02em",
+                  fontWeight: "700",
+                },
+              ],
+              h2: [
+                "32px",
+                {
+                  lineHeight: "1.3",
+                  letterSpacing: "-0.01em",
+                  fontWeight: "600",
+                },
+              ],
+              "body-sm": [
+                "14px",
+                { lineHeight: "1.5", letterSpacing: "0", fontWeight: "400" },
+              ],
+            },
+          },
+        },
+      };
+    </script>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto:wght@400;500;700&family=Nunito:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      .material-symbols-outlined {
+        font-variation-settings:
+          "FILL" 0,
+          "wght" 400,
+          "GRAD" 0,
+          "opsz" 24;
+      }
+
+      ::-webkit-scrollbar {
+        display: none;
+      }
+      html,
+      body,
+      .scrollable-container,
+      .overflow-y-auto,
+      .overflow-x-auto {
+        scrollbar-width: none;
+        -ms-overflow-style: none;
+      }
+    </style>
+  </head>
+  <body class="bg-background text-on-background min-h-screen flex">
+    <!-- Suppress SideNav per instructions for transactional/focused screen (Quiz/Assessment) -->
+    <!-- Main Content Canvas -->
+    <main class="flex-1 flex flex-col h-screen overflow-hidden">
+      <!-- Header & Progress Bar Area -->
+      <header
+        class="flex-shrink-0 w-full bg-surface-container-low border-b border-outline-variant px-lg py-md flex flex-col gap-sm sticky top-0 z-10"
+      >
+        <div class="flex justify-between items-center w-full">
+          <div class="flex flex-col gap-base">
+            <h1 class="font-h3 text-h3 text-primary">
+              Software Engineering Intro - Quiz 3 Results
+            </h1>
+            <span class="font-body-sm text-body-sm text-on-surface-variant"
+              >Review your performance</span
+            >
+          </div>
+          <button
+            id="btn-back-dashboard"
+            class="flex items-center gap-xs px-md py-sm rounded-lg bg-primary text-on-primary hover:bg-on-primary-fixed-variant transition-colors shadow-sm cursor-pointer"
+          >
+            <span class="font-label-caps text-label-caps"
+              >Back to Dashboard</span
+            >
+            <span class="material-symbols-outlined">arrow_forward</span>
+          </button>
+        </div>
+      </header>
+      <!-- Feedback Canvas -->
+      <div class="flex-1 overflow-y-auto p-lg flex justify-center items-start">
+        <div class="w-full max-w-4xl flex flex-col gap-lg pb-xl">
+          <!-- Floating Score Card -->
+          <div
+            class="bg-surface-container-lowest rounded-xl border border-outline-variant p-lg shadow-sm relative overflow-hidden"
+          >
+            <div
+              class="absolute top-0 right-0 w-32 h-32 bg-primary/10 rounded-full -translate-y-1/2 translate-x-1/2"
+            ></div>
+            <div class="relative z-10">
+              <div class="flex items-center gap-md mb-md">
+                <div
+                  id="score-badge"
+                  class="w-16 h-16 rounded-full bg-primary text-on-primary flex items-center justify-center font-h2 text-h2 shadow-lg"
+                >
+                  —
+                </div>
+                <div class="flex flex-col gap-xs">
+                  <h2
+                    id="score-headline"
+                    class="font-h3 text-h3 text-on-surface"
+                  >
+                    Loading results…
+                  </h2>
+                  <p
+                    id="score-subtext"
+                    class="font-body-sm text-body-sm text-on-surface-variant"
+                  ></p>
+                </div>
+              </div>
+              <div
+                class="bg-surface-container-low rounded-lg p-sm border-l-4 border-primary"
+              >
+                <div class="flex items-center gap-xs mb-xs">
+                  <span
+                    class="material-symbols-outlined text-primary text-[18px]"
+                    >auto_awesome</span
+                  >
+                  <span class="font-label-caps text-label-caps text-primary"
+                    >AI Analysis</span
+                  >
+                </div>
+                <p
+                  id="ai-analysis-text"
+                  class="font-body-sm text-body-sm text-on-surface-variant"
+                ></p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Lowest-Scoring Questions Alert -->
+          <div
+            id="weak-areas-alert"
+            class="hidden bg-error-container/10 border border-error/30 rounded-xl p-md flex items-start gap-sm"
+          >
+            <span class="material-symbols-outlined text-error text-[20px]"
+              >warning</span
+            >
+            <div class="flex-1">
+              <h3
+                class="font-body-md text-body-md font-semibold text-error mb-xs"
+              >
+                Areas to Review
+              </h3>
+              <div id="weak-areas-chips" class="flex flex-wrap gap-xs"></div>
+            </div>
+          </div>
+
+          <!-- Question Review Section -->
+          <div class="flex flex-col gap-md">
+            <h3 class="font-h4 text-h4 text-on-surface">Question Review</h3>
+            <div id="question-review-list" class="flex flex-col gap-md"></div>
+          </div>
+        </div>
+      </div>
+      <!-- Sticky Footer Navigation -->
+      <footer
+        class="flex-shrink-0 w-full bg-surface-container-low border-t border-outline-variant p-md flex justify-end items-center sticky bottom-0 z-10 shadow-[0_-4px_16px_rgba(0,0,0,0.05)]"
+      >
+        <button
+          id="btn-start-new-quiz"
+          class="flex items-center gap-xs px-lg py-sm rounded-lg bg-primary text-on-primary hover:bg-on-primary-fixed-variant transition-colors shadow-sm cursor-pointer"
+        >
+          <span class="font-label-caps text-label-caps">Start New Quiz</span>
+          <span class="material-symbols-outlined">add_circle</span>
+        </button>
+      </footer>
+    </main>
+    <script>
+      // =========================================================================
+      // DENSELESS — QUIZ FEEDBACK STATE ENGINE
+      // =========================================================================
+      const AppState = {
+        quizId: null,
+        topicTitle: "",
+        result: null, // QuizSubmitResponse or QuizFeedbackResponse shape
+        CORRECT_THRESHOLD: 0.7, // see note above re: score scale assumption
+      };
+
+      async function fetchFeedback(quizId) {
+        const res = await fetch(`/quizzes/${quizId}/feedback`, {
+          credentials: "include",
+        });
+        if (!res.ok) throw new Error(`Feedback fetch failed: ${res.status}`);
+        return res.json(); // QuizFeedbackResponse
+      }
+
+      function loadFromSession() {
+        AppState.quizId = sessionStorage.getItem("quiz_id_for_feedback");
+        AppState.topicTitle = sessionStorage.getItem("quiz_topic_title") || "";
+        const cached = sessionStorage.getItem("quiz_result");
+        if (cached) {
+          AppState.result = JSON.parse(cached);
+          return true;
+        }
+        return false;
+      }
+
+      async function loadResult() {
+        if (loadFromSession()) return;
+
+        // No cached submit response (e.g. user navigated here directly, or after a refresh) —
+        // fall back to fetching the already-graded quiz.
+        if (!AppState.quizId) {
+          window.location.href = "/quizzes/";
+          return;
+        }
+        try {
+          AppState.result = await fetchFeedback(AppState.quizId);
+        } catch (e) {
+          console.error(e);
+          window.location.href = "/quizzes/";
+        }
+      }
+
+      function renderQuizFeedback() {
+        const { result, CORRECT_THRESHOLD } = AppState;
+        if (!result) return;
+
+        const questions = result.questions || [];
+        const totalPossible = questions.length; // assumes 1 point max per question — see note above
+        const totalScore = result.total_score ?? 0;
+        const percentage =
+          totalPossible > 0
+            ? Math.round((totalScore / totalPossible) * 100)
+            : 0;
+
+        document.querySelector("h1.font-h3.text-h3.text-primary").textContent =
+          `${AppState.topicTitle || "Quiz"} — Results`;
+
+        document.getElementById("score-badge").textContent =
+          `${totalScore}/${totalPossible}`;
+        document.getElementById("score-headline").textContent =
+          percentage >= 70
+            ? "Good effort!"
+            : percentage >= 40
+              ? "Keep practicing!"
+              : "Let's review this one";
+        document.getElementById("score-subtext").textContent =
+          `You scored ${percentage}% on this quiz`;
+        document.getElementById("ai-analysis-text").textContent =
+          result.feedback || "No feedback available for this quiz.";
+
+        // Derive "areas to review" from the lowest-scoring questions, since there's
+        // no structured weak-topics field in the API response.
+        const weakQuestions = questions
+          .filter((q) => q.score < CORRECT_THRESHOLD)
+          .slice(0, 5);
+
+        const weakAlert = document.getElementById("weak-areas-alert");
+        const weakChips = document.getElementById("weak-areas-chips");
+        if (weakQuestions.length > 0) {
+          weakAlert.classList.remove("hidden");
+          weakChips.innerHTML = "";
+          weakQuestions.forEach((q) => {
+            const chip = document.createElement("span");
+            chip.className =
+              "px-sm py-1 rounded-full bg-error-container text-on-error-container font-body-sm text-[12px]";
+            chip.textContent =
+              q.question.length > 40
+                ? q.question.slice(0, 40) + "…"
+                : q.question;
+            weakChips.appendChild(chip);
+          });
+        } else {
+          weakAlert.classList.add("hidden");
+        }
+
+        // Question review list
+        const reviewList = document.getElementById("question-review-list");
+        reviewList.innerHTML = "";
+        questions.forEach((q, idx) => {
+          const isCorrect = q.score >= CORRECT_THRESHOLD;
+          const card = document.createElement("div");
+          card.className = isCorrect
+            ? "bg-surface-container-lowest rounded-xl border border-outline-variant p-lg shadow-sm"
+            : "bg-error-container/10 border border-error/30 rounded-xl p-lg shadow-sm";
+
+          card.innerHTML = `
+            <div class="flex items-start gap-md">
+              <div class="flex-shrink-0 w-10 h-10 rounded-full ${
+                isCorrect
+                  ? "bg-primary-container text-on-primary-container"
+                  : "bg-error-container text-on-error-container"
+              } flex items-center justify-center font-body-md text-body-md">
+                ${idx + 1}
+              </div>
+              <div class="flex-1">
+                <div class="flex items-center gap-xs mb-sm">
+                  <span class="material-symbols-outlined ${isCorrect ? "text-primary" : "text-error"} text-[20px]">
+                    ${isCorrect ? "check_circle" : "cancel"}
+                  </span>
+                  <span class="font-body-sm text-body-sm font-semibold ${isCorrect ? "text-primary" : "text-error"}">
+                    ${isCorrect ? "Correct" : "Incorrect"}
+                  </span>
+                </div>
+                <h4 class="font-body-md text-body-md text-on-surface mb-sm">${q.question}</h4>
+                <div class="bg-surface-container-low rounded-lg p-sm ${isCorrect ? "" : "mb-sm"}">
+                  <p class="font-body-sm text-body-sm text-on-surface-variant mb-xs">Your Answer:</p>
+                  <p class="font-body-sm text-body-sm text-on-surface${isCorrect ? "" : " line-through opacity-60"}">
+                    ${q.student_answer || "(no answer provided)"}
+                  </p>
+                </div>
+                ${
+                  isCorrect
+                    ? ""
+                    : `<div class="bg-primary-container/20 border border-primary/30 rounded-lg p-sm">
+                        <p class="font-body-sm text-body-sm text-primary mb-xs font-semibold">Correct Answer:</p>
+                        <p class="font-body-sm text-body-sm text-on-surface">${q.model_answer || "Not provided."}</p>
+                        ${q.explanation ? `<p class="font-body-sm text-body-sm text-on-surface-variant mt-xs">${q.explanation}</p>` : ""}
+                      </div>`
+                }
+              </div>
+            </div>`;
+          reviewList.appendChild(card);
+        });
+      }
+
+      document.addEventListener("DOMContentLoaded", async () => {
+        await loadResult();
+        renderQuizFeedback();
+
+        document
+          .getElementById("btn-back-dashboard")
+          .addEventListener("click", () => {
+            sessionStorage.removeItem("quiz_result");
+            sessionStorage.removeItem("quiz_id_for_feedback");
+            window.location.href = "/dashboard";
+          });
+
+        document
+          .getElementById("btn-start-new-quiz")
+          .addEventListener("click", () => {
+            sessionStorage.removeItem("quiz_result");
+            sessionStorage.removeItem("quiz_id_for_feedback");
+            window.location.href = "/quizzes/";
+          });
+      });
+    </script>
+  </body>
+</html>
