@@ -160,6 +160,7 @@ def _make_signed_url(storage_path: str) -> Optional[str]:
         )
         return None
 
+
 def _extract_answer(ai_response) -> str:
     """
     run_qa_chain can return:
@@ -291,8 +292,8 @@ def get_workspace_context(
 # ══════════════════════════════════════════════════════════════════════════════
 def _load_study_tabs_data(topic_id: UUID, user_id: str) -> dict:
     """
-    Fetches only what the tab/PDF view needs: topic/course + active notes.
-    Deliberately excludes chats/tokens — chat wiring comes in a later step.
+    Fetches what the workspace page needs: topic/course, active notes,
+    and the student's token balance for the header badge.
     """
     topic, course = _get_topic_and_course(str(topic_id), user_id)
 
@@ -305,8 +306,24 @@ def _load_study_tabs_data(topic_id: UUID, user_id: str) -> dict:
             .eq("status", "active")
             .execute()
         )
+
+        profile_resp = (
+            supabase.table("learner_profiles")
+            .select("tokens_remaining")
+            .eq("user_id", user_id)
+            .limit(1)
+            .execute()
+        )
+        tokens_remaining = (
+            (profile_resp.data[0].get("tokens_remaining") or 0)
+            if profile_resp.data
+            else 0
+        )
+
     except Exception as e:
-        logger.error(f"Error fetching notes for workspace page (topic {topic_id}): {e}")
+        logger.error(
+            f"Error fetching notes/profile for workspace page (topic {topic_id}): {e}"
+        )
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Unable to load workspace data due to a database connection issue.",
@@ -319,6 +336,7 @@ def _load_study_tabs_data(topic_id: UUID, user_id: str) -> dict:
     return {
         "topic_title": topic["title"],
         "course_name": course["name"],
+        "tokens_remaining": tokens_remaining,
         "original_pdf": PDFTab(
             available=original_note is not None,
             signed_url=_make_signed_url(original_note["storage_path"])
@@ -345,11 +363,12 @@ def workspace_page(
 
     return templates.TemplateResponse(
         request,
-        "/workspace.html",
+        "workspace.html",
         {
             "topic_id": topic_id,
             "topic_title": data["topic_title"],
             "course_name": data["course_name"],
+            "tokens_remaining": data["tokens_remaining"],
             "original_pdf": data["original_pdf"],
             "condensed_pdf": data["condensed_pdf"],
         },
