@@ -198,9 +198,12 @@
               <div class="flex items-center gap-md mb-md">
                 <div
                   id="score-badge"
-                  class="w-16 h-16 rounded-full bg-primary text-on-primary flex items-center justify-center font-h2 text-h2 shadow-lg"
+                  class="aspect-square min-w-16 rounded-full bg-primary text-on-primary flex items-center justify-center shadow-lg px-xs"
                 >
-                  —
+                  <span
+                    id="score-badge-text"
+                    class="font-h3 text-h3 font-bold whitespace-nowrap"
+                  ></span>
                 </div>
                 <div class="flex flex-col gap-xs">
                   <h2
@@ -327,16 +330,17 @@
         const questions = result.questions || [];
         const totalPossible = questions.length; // assumes 1 point max per question — see note above
         const totalScore = result.total_score ?? 0;
-        const percentage =
-          totalPossible > 0
-            ? Math.round((totalScore / totalPossible) * 100)
-            : 0;
+        const rawPercentage =
+          totalPossible > 0 ? (totalScore / totalPossible) * 100 : 0;
+        // Trim to up to 2 decimal places, but drop trailing zeros (70 stays "70", 66.666... becomes "66.67")
+        const percentage = parseFloat(rawPercentage.toFixed(2));
 
         document.querySelector("h1.font-h3.text-h3.text-primary").textContent =
           `${AppState.topicTitle || "Quiz"} — Results`;
 
-        document.getElementById("score-badge").textContent =
+        document.getElementById("score-badge-text").textContent =
           `${totalScore}/${totalPossible}`;
+        totalPossible;
         document.getElementById("score-headline").textContent =
           percentage >= 70
             ? "Good effort!"
