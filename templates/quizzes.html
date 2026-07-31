@@ -634,6 +634,7 @@
         cards: [], // current topic's quiz cards from /cards
         mobileView: "topics",
         loading: false,
+        startingQuiz: false,
       };
 
       // ---- API helpers -----------------------------------------------------------
@@ -802,67 +803,78 @@
         );
         if (startTopicQuizBtn) {
           const hasTopic = !!activeTopicId;
-          startTopicQuizBtn.disabled = !hasTopic;
+          const isStarting = AppState.startingQuiz === true;
+
+          startTopicQuizBtn.disabled = !hasTopic || isStarting;
           startTopicQuizBtn.className = `font-body-sm text-body-sm py-xs px-md rounded-lg flex items-center justify-center gap-xs shadow-sm shrink-0 transition-opacity ${
-            hasTopic
+            hasTopic && !isStarting
               ? "bg-primary text-on-primary hover:opacity-90"
               : "bg-surface-container text-on-surface-variant cursor-not-allowed"
           }`;
-          startTopicQuizBtn.title = hasTopic
-            ? "Start Quiz"
-            : "Select a topic first";
+          startTopicQuizBtn.title = !hasTopic
+            ? "Select a topic first"
+            : isStarting
+              ? "Starting…"
+              : "Start Quiz";
 
-          startTopicQuizBtn.onclick = hasTopic
-            ? async () => {
-                if (!activeCourseId || !activeTopicId) return;
-                startTopicQuizBtn.disabled = true;
-                startTopicQuizBtn.textContent = "Starting…";
-                try {
-                  const result = await generateQuiz(
-                    activeCourseId,
-                    activeTopicId,
-                  );
-                  if (result.status === "ok") {
-                    sessionStorage.setItem(
-                      "active_quiz",
-                      JSON.stringify({
-                        quiz_id: result.quiz_id,
-                        phase: result.phase,
-                        questions: result.quiz,
-                        topic_title: AppState.activeTopicTitle,
-                      }),
+          // Always rebuild the label markup so it never gets stuck on a stale state
+          startTopicQuizBtn.innerHTML = isStarting
+            ? `<span class="material-symbols-outlined text-[18px] animate-spin">progress_activity</span> Starting…`
+            : `<span class="material-symbols-outlined text-[18px]">play_arrow</span> Start Quiz`;
+
+          startTopicQuizBtn.onclick =
+            hasTopic && !isStarting
+              ? async () => {
+                  if (!activeCourseId || !activeTopicId) return;
+                  AppState.startingQuiz = true;
+                  renderQuizzes();
+                  try {
+                    const result = await generateQuiz(
+                      activeCourseId,
+                      activeTopicId,
                     );
-                    sessionStorage.removeItem("quiz_answers");
-                    sessionStorage.removeItem("quiz_active_index");
-                    window.location.href = "/quizzes/quiz-active";
-                  } else if (
-                    result.status === "no_quiz_due" ||
-                    result.status === "series_complete"
-                  ) {
+                    if (result.status === "ok") {
+                      sessionStorage.setItem(
+                        "active_quiz",
+                        JSON.stringify({
+                          quiz_id: result.quiz_id,
+                          phase: result.phase,
+                          questions: result.quiz,
+                          topic_title: AppState.activeTopicTitle,
+                        }),
+                      );
+                      sessionStorage.removeItem("quiz_answers");
+                      sessionStorage.removeItem("quiz_active_index");
+                      window.location.href = "/quizzes/quiz-active";
+                      return; // navigating away, no need to reset state
+                    } else if (
+                      result.status === "no_quiz_due" ||
+                      result.status === "series_complete"
+                    ) {
+                      showToast(
+                        result.message ||
+                          "No quiz is due for this topic right now.",
+                        "info",
+                      );
+                    } else {
+                      showToast(
+                        result.message || "Could not start this quiz.",
+                        "error",
+                      );
+                    }
+                  } catch (e) {
+                    console.error(e);
                     showToast(
-                      result.message ||
-                        "No quiz is due for this topic right now.",
-                      "info",
-                    );
-                    renderQuizzes();
-                  } else {
-                    showToast(
-                      result.message || "Could not start this quiz.",
+                      e.message ||
+                        "Something went wrong starting the quiz. Please try again.",
                       "error",
                     );
+                  } finally {
+                    AppState.startingQuiz = false;
                     renderQuizzes();
                   }
-                } catch (e) {
-                  console.error(e);
-                  showToast(
-                    e.message ||
-                      "Something went wrong starting the quiz. Please try again.",
-                    "error",
-                  );
-                  renderQuizzes();
                 }
-              }
-            : null;
+              : null;
         }
 
         // Course filters (desktop + mobile)
