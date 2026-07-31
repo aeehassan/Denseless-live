@@ -319,6 +319,47 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
+  // Calls /study for a given course+topic, and navigates the browser to the
+  // real workspace page on success. Handles the "notes not ready" and
+  // "topic not found/still processing" cases with a friendly message instead
+  // of dumping raw JSON in the browser.
+  async function goToStudyWorkspace(courseId, topicId) {
+    try {
+      const res = await fetch(
+        `/library/courses/${courseId}/topics/${topicId}/study`,
+        {
+          method: "GET",
+          credentials: "same-origin",
+        },
+      );
+
+      if (res.ok) {
+        const data = await res.json(); // SuccessResponse
+        window.location.href = data.data.workspace_url;
+        return;
+      }
+
+      if (res.status === 400) {
+        const body = await res.json().catch(() => ({}));
+        alert(body.detail || "Please generate AI notes for this topic first.");
+        return;
+      }
+
+      if (res.status === 404) {
+        alert(
+          "This topic isn't available right now — it may still be processing.",
+        );
+        return;
+      }
+
+      console.error("Failed to open study workspace. Status:", res.status);
+      alert("Something went wrong opening this topic. Please try again.");
+    } catch (err) {
+      console.error("Network error opening study workspace:", err);
+      alert("Unable to reach the server. Please check your connection.");
+    }
+  }
+
   function renderTopics() {
     const topicList = document.getElementById("topic-performance-list");
     topicList.innerHTML = "";
@@ -410,9 +451,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (readyBadge) {
           readyBadge.addEventListener("click", (e) => {
             e.stopPropagation(); // Prevent bubbling
-
-            // Directly navigate the browser window to the study endpoint URL
-            window.location.href = `/library/courses/${activeCourseId}/topics/${topic.id}/study`;
+            goToStudyWorkspace(activeCourseId, topic.id);
           });
         }
       } else {

@@ -511,7 +511,6 @@
         <!-- Left: Reading Canvas -->
         <section class="flex-1 flex flex-col overflow-hidden">
           <!-- Tab Navigation -->
-          <!-- Tab Navigation -->
           <div
             class="flex justify-between items-center px-md min-h-[56px] border-b border-outline-variant shrink-0 bg-surface"
           >
@@ -560,6 +559,9 @@
             id="toast-container"
             class="fixed bottom-6 left-1/2 -translate-x-1/2 z-[200] flex flex-col gap-xs pointer-events-none"
           ></div>
+
+          {% if topic_id %}
+
           <!-- Original PDF -->
           <div
             id="content-original"
@@ -603,12 +605,29 @@
             </div>
             {% endif %}
           </div>
+          {% else %}
+          <div
+            class="flex-1 flex items-center justify-center bg-surface-container-lowest p-lg"
+          >
+            <div class="text-center max-w-sm">
+              <span
+                class="material-symbols-outlined text-5xl text-on-surface-variant opacity-50"
+                >menu_book</span
+              >
+              <p class="font-body-md text-on-surface-variant mt-sm">
+                You have to open a topic from the library to use the workspace.
+              </p>
+            </div>
+          </div>
+          {% endif %}
         </section>
 
         <!-- Right: AI Chat Panel (hidden on mobile/tablet) -->
         <aside
           class="w-[360px] bg-surface-container-low border-l border-outline-variant flex-col overflow-hidden shrink-0 hidden lg:flex"
         >
+          {% if topic_id %}
+
           <!-- Header (always visible, all views) -->
           <div
             class="px-md min-h-[56px] border-b border-outline-variant flex items-center gap-sm bg-surface shrink-0"
@@ -818,6 +837,19 @@
               </p>
             </div>
           </form>
+          {% else %}
+          <div class="flex-1 flex items-center justify-center p-lg">
+            <div class="text-center max-w-xs">
+              <span
+                class="material-symbols-outlined text-4xl text-on-surface-variant opacity-50"
+                >smart_toy</span
+              >
+              <p class="font-body-sm text-on-surface-variant mt-sm">
+                You have to open a topic from the library to interact with AI.
+              </p>
+            </div>
+          </div>
+          {% endif %}
         </aside>
       </div>
 
@@ -863,6 +895,7 @@
             </h2>
           </div>
           <div class="flex items-center gap-xs">
+            {% if topic_id %}
             <button
               id="mobile-new-chat-btn"
               type="button"
@@ -871,6 +904,7 @@
             >
               <span class="material-symbols-outlined">add_comment</span>
             </button>
+            {% endif %}
             <button
               id="close-mobile-ai-assistant-btn"
               type="button"
@@ -882,6 +916,7 @@
           </div>
         </div>
 
+        {% if topic_id %}
         <!-- Sub-header shown only in CHAT view (back button + title) -->
         <div
           id="mobile-chat-view-header"
@@ -972,7 +1007,7 @@
         <!-- ===================== VIEW 3: CHAT messages ===================== -->
         <div
           id="mobile-chat-messages-container"
-          class="hidden flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-md flex-col gap-md bg-surface-container-low"
+          class="hidden flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-md flex-col gap-md bg-surface-container-low scrollbar-hide"
         ></div>
 
         <!-- CHAT input form -->
@@ -1044,6 +1079,20 @@
             </button>
           </div>
         </form>
+        {% else %}
+        <!-- No topic selected — same message as the desktop chat panel -->
+        <div class="flex-1 flex items-center justify-center p-lg">
+          <div class="text-center max-w-xs">
+            <span
+              class="material-symbols-outlined text-4xl text-on-surface-variant opacity-50"
+              >smart_toy</span
+            >
+            <p class="font-body-sm text-on-surface-variant mt-sm">
+              You have to open a topic from the library to interact with AI.
+            </p>
+          </div>
+        </div>
+        {% endif %}
       </div>
     </div>
 
@@ -1063,6 +1112,9 @@
 
       function getTopicIdFromUrl() {
         const segments = window.location.pathname.split("/").filter(Boolean);
+        const last = segments[segments.length - 1];
+        // Bare /workspace (no topic segment) — nothing to parse.
+        if (last === "workspace") return null;
         return segments[segments.length - 1];
       }
 
@@ -1827,23 +1879,26 @@
       document.addEventListener("DOMContentLoaded", async () => {
         updateSourceToggleUI();
         renderWorkspace();
-        startPdfRefreshCycle();
 
-        try {
-          const conversations = await fetchConversations(AppState.topicId);
-          AppState.chatConversations = conversations.map((c) => ({
-            id: c.id,
-            name: c.name,
-            turn_count: c.turn_count,
-            created_at: c.created_at,
-            updated_at: c.updated_at,
-            // messages loaded lazily when opened
-          }));
-        } catch (err) {
-          console.error("Failed to load conversation list:", err);
-          AppState.conversationsLoadError = true;
+        if (AppState.topicId) {
+          startPdfRefreshCycle();
+
+          try {
+            const conversations = await fetchConversations(AppState.topicId);
+            AppState.chatConversations = conversations.map((c) => ({
+              id: c.id,
+              name: c.name,
+              turn_count: c.turn_count,
+              created_at: c.created_at,
+              updated_at: c.updated_at,
+              // messages loaded lazily when opened
+            }));
+          } catch (err) {
+            console.error("Failed to load conversation list:", err);
+            AppState.conversationsLoadError = true;
+          }
+          renderWorkspace();
         }
-        renderWorkspace();
 
         // --- Tab toggling (unchanged) ---
         const tabOriginal = document.getElementById("tab-original");
@@ -1916,6 +1971,9 @@
           mobileAiAssistantModal.classList.remove("hidden");
           mobileAiAssistantModal.classList.add("flex");
           mobileAiAssistantBtn.setAttribute("aria-expanded", "true");
+
+          if (!AppState.topicId) return;
+
           renderWorkspace();
           const focusTarget =
             AppState.activeView === "CHAT"

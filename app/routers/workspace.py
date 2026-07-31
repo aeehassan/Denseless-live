@@ -352,6 +352,53 @@ def _load_study_tabs_data(topic_id: UUID, user_id: str) -> dict:
     }
 
 
+@router.get("", response_class=HTMLResponse)
+def workspace_empty_page(
+    request: Request,
+    current_user: dict = Depends(get_current_user),
+):
+    """
+    Landing page when the user reaches /workspace with no topic selected.
+    Still needs the user's token balance for the header badge, even though
+    there's no topic-specific data to load.
+    """
+    user_id = current_user["user_id"]
+
+    try:
+        profile_resp = (
+            supabase.table("learner_profiles")
+            .select("tokens_remaining")
+            .eq("user_id", user_id)
+            .limit(1)
+            .execute()
+        )
+        tokens_remaining = (
+            (profile_resp.data[0].get("tokens_remaining") or 0)
+            if profile_resp.data
+            else 0
+        )
+    except Exception as e:
+        logger.error(f"Error fetching token balance for empty workspace page (user {user_id}): {e}")
+        # Non-fatal for this page — the header badge just won't be accurate.
+        # Unlike the topic page, there's no other data on this screen that
+        # depends on the DB being reachable, so we don't 503 the whole page
+        # over a header badge.
+        tokens_remaining = 0
+
+    return templates.TemplateResponse(
+        request,
+        "workspace.html",
+        {
+            "topic_id": None,
+            "topic_title": None,
+            "course_name": None,
+            "tokens_remaining": tokens_remaining,
+            "original_pdf": None,
+            "condensed_pdf": None,
+        },
+    )
+
+
 @router.get("/{topic_id}", response_class=HTMLResponse)
 def workspace_page(
     request: Request,
