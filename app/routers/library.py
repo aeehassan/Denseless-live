@@ -75,6 +75,32 @@ logger = logging.getLogger(__name__)
 templates = Jinja2Templates(directory="templates")
 router = APIRouter(prefix="/library", tags=["Library"])
 
+
+def _run_notes_chain_safe(*, note_id: str, **kwargs) -> None:
+    """
+    Wrapper passed to background_tasks.add_task instead of run_notes_chain
+    directly. A bare BackgroundTask that raises just logs to server console —
+    it has no way to reach the client. This wrapper ensures any failure
+    (the new 2-section abort, or literally anything else unexpected) gets
+    written back to the notes row, so the polling GET can detect it and
+    the frontend can show a toast instead of hanging until timeout.
+    """
+    try:
+        run_notes_chain(**kwargs)
+    except Exception as exc:
+        logger.error(
+            f"[notes_chain] Background generation failed for note {note_id}: {exc}"
+        )
+        try:
+            supabase.table("notes").update({"status": "failed"}).eq(
+                "id", note_id
+            ).execute()
+        except Exception as db_exc:
+            logger.error(
+                f"[notes_chain] Failed to mark note {note_id} as failed: {db_exc}"
+            )
+
+
 # ─── Constants ────────────────────────────────────────────────────────────────
 
 TESTER_MAX_COURSES = 1
@@ -162,7 +188,20 @@ def _get_notes_types(topic_ids: List[str]) -> dict:
 def _enrich_topics(topics: list) -> List[TopicResponse]:
     if not topics:
         return []
-    notes_map = _get_notes_types([t["id"] for t in topics])
+    topic_ids = [t["id"] for t in topics]
+    notes_map = _get_notes_types(topic_ids)
+
+    # NEW — pull condensed-note status directly so the frontend can tell
+    # "generating" apart from "failed" apart from "ready" during polling.
+    status_resp = (
+        supabase.table("notes")
+        .select("topic_id, status")
+        .in_("topic_id", topic_ids)
+        .eq("type", "condensed")
+        .execute()
+    )
+    status_map = {row["topic_id"]: row["status"] for row in (status_resp.data or [])}
+
     enriched = []
     for t in topics:
         flags = notes_map.get(t["id"], {})
@@ -174,6 +213,7 @@ def _enrich_topics(topics: list) -> List[TopicResponse]:
                 created_at=t["created_at"],
                 has_original_notes=flags.get("original", False),
                 has_condensed_notes=flags.get("condensed", False),
+                condensed_notes_status=status_map.get(t["id"]),  # NEW
             )
         )
     return enriched
@@ -855,10 +895,36 @@ async def generate_topic_notes(
             detail="Failed to retrieve document text.",
         )
 
+    # Pre-insert now (previously this only happened inside _reingest_pdf,
+    # which never runs if generation aborts early — leaving no row to fail).
+    try:
+        pending_note = (
+            supabase.table("notes")
+            .insert(
+                {
+                    "user_id": user_id,
+                    "topic_id": str(topic_id),
+                    "type": "condensed",
+                    "storage_path": None,
+                    "learning_pace": profile.get("learning_pace"),
+                    "status": "pending",
+                }
+            )
+            .execute()
+        )
+        note_id = pending_note.data[0]["id"]
+    except Exception as exc:
+        logger.error(f"Failed to create pending note row for topic {topic_id}: {exc}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to start notes generation.",
+        )
+
     try:
         # 5. Execute the generation chain in the BACKGROUND
         background_tasks.add_task(
-            run_notes_chain,
+            _run_notes_chain_safe,  # CHANGED from run_notes_chain
+            note_id=note_id,  # NEW
             student_id=user_id,
             topic_map=topic_map,
             current_topic=topic_title,
@@ -979,7 +1045,10 @@ async def regenerate_topic_notes(
 
         # This will create a NEW record in the DB because run_notes_chain inserts a new note
         background_tasks.add_task(
-            run_notes_chain,
+            _run_notes_chain_safe,  # CHANGED
+            note_id=old_note[
+                "id"
+            ],  # NEW — reuse the row already locked to "processing" above
             student_id=user_id,
             topic_map=topic_map,
             current_topic=topic_title,

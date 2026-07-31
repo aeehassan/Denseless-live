@@ -41,6 +41,7 @@ class TopicResponse(BaseModel):
     created_at: datetime
     has_original_notes: bool = False
     has_condensed_notes: bool = False
+    condensed_notes_status: Optional[str] = None
 
 
 class TopicsListResponse(BaseModel):

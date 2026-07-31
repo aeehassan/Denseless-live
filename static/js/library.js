@@ -60,6 +60,16 @@ document.addEventListener("DOMContentLoaded", () => {
     "close-course-modal-cancel-btn",
   );
 
+  function showToast(message) {
+    const toast = document.createElement("div");
+    toast.className =
+      "fixed bottom-4 right-4 bg-error text-on-error px-md py-sm rounded-lg shadow-lg z-[9999] font-body-sm";
+    toast.textContent = message;
+    document.body.appendChild(toast);
+    setTimeout(() => toast.remove(), 5000);
+  }
+
+
   function hideCourseModal() {
     if (courseModal) {
       courseModal.classList.add("hidden");
@@ -732,10 +742,9 @@ function startPolling(courseId, topicId) {
     try {
       const response = await fetch(`/library/courses/${courseId}/topics`, {
         method: "GET",
-        credentials: "same-origin", // <-- Forces the browser to attach your HttpOnly cookie
+        credentials: "same-origin",
       });
 
-      // Kill loop and redirect if session died
       if (response.status === 401) {
         clearInterval(activePolls[topicId]);
         window.location.href = "/auth/login";
@@ -746,10 +755,25 @@ function startPolling(courseId, topicId) {
         const topic = data.topics.find((t) => t.id === topicId);
 
         if (topic && topic.has_condensed_notes) {
-          // Task finished! Stop the loop and clear persistent storage
           clearInterval(activePolls[topicId]);
           delete activePolls[topicId];
           localStorage.removeItem("generating_" + topicId);
+
+          if (activeCourseId === courseId) {
+            document.querySelector(`[data-course-id="${courseId}"]`).click();
+          }
+          return; // NEW
+        }
+
+        // NEW — react to failure instantly instead of waiting out maxAttempts
+        if (topic && topic.condensed_notes_status === "failed") {
+          clearInterval(activePolls[topicId]);
+          delete activePolls[topicId];
+          localStorage.removeItem("generating_" + topicId);
+
+          showToast(
+            "The AI is currently experiencing heavy traffic. Please try generating your notes again.",
+          );
 
           if (activeCourseId === courseId) {
             document.querySelector(`[data-course-id="${courseId}"]`).click();

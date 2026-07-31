@@ -106,24 +106,25 @@ USE_GEMINI: bool = True
 
 # Seconds to sleep between section LLM calls when USE_GEMINI is True.
 # 5 s gap → max 12 RPM, comfortably under the 15 RPM free-tier ceiling.
-_REQUEST_DELAY_SECONDS: int = 5
+_REQUEST_DELAY_SECONDS: int = 2
 
-# Backoff schedule (seconds) for RPM errors.
-# 60 s guarantees the per-minute window resets before the final retry.
-_RPM_BACKOFF_SECONDS: list[int] = [15, 30, 60]
+# Backoff schedule (seconds) for RPM errors.]
+_RPM_BACKOFF_SECONDS: list[int] = [2, 5, 8]
 
 # Max outer (rate-limit) retries per section.
 # Mirrors len(_RPM_BACKOFF_SECONDS) — change both together.
-_MAX_RATE_LIMIT_RETRIES: int = 3
+_MAX_RATE_LIMIT_RETRIES: int = 1
+
+_MAX_SECTION_FAILURES = 1  # abort the whole run once this many sections fail
 
 # Maximum heading length before flagging for LLM renaming
 _MAX_HEADING_LENGTH = 65
 
 # Maximum number of retries when LLM returns empty content
-_MAX_EMPTY_RETRIES = 2
+_MAX_EMPTY_RETRIES = 1
 
 # Maximum number of retry attempts when LLM returns unparseable output
-_MAX_SECTION_RETRIES = 3
+_MAX_SECTION_RETRIES = 2
 
 # Prompt map keyed by learning pace
 _NOTES_PROMPT_MAP = {
@@ -161,6 +162,16 @@ class RateLimitExhaustedError(RuntimeError):
     def __init__(self, message: str, kind: str):
         super().__init__(message)
         self.kind = kind  # "rpm" | "rpd"
+
+
+class NotesGenerationUnavailableError(RuntimeError):
+    """
+    Raised when run_notes_chain produced zero usable sections — i.e. every
+    section failed (rate limit exhaustion or repeated per-section errors).
+    The router should catch this and return a 503 to the frontend.
+    """
+
+    pass
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -715,7 +726,9 @@ def _fix_html_tags(text: str) -> str:
 _NOTES_BUCKET = "notes"
 
 
-def _upload_pdf_to_storage(pdf_path: Path, student_id: str, topic_id: str, custom_filename: str) -> str:
+def _upload_pdf_to_storage(
+    pdf_path: Path, student_id: str, topic_id: str, custom_filename: str
+) -> str:
     """
     Upload a PDF from local disk to Supabase Storage and return its public URL.
 
@@ -1074,7 +1087,12 @@ def _reingest_pdf(
         # If we reach this line, the new PDF and new chunks are 100% safe.
         # We swap the pointers and activate the note. Old data is now officially orphaned.
         supabase.table("notes").update(
-            {"storage_path": storage_key, "learning_pace": learning_pace, "status": "active", "updated_at": "now()"}
+            {
+                "storage_path": storage_key,
+                "learning_pace": learning_pace,
+                "status": "active",
+                "updated_at": "now()",
+            }
         ).eq("id", note_id).execute()
 
         print(

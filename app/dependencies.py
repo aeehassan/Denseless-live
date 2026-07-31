@@ -18,7 +18,7 @@ require_paid      → paid users only — raises 403 for testers
 """
 
 import os
-from fastapi import Depends, HTTPException, status, Request 
+from fastapi import Depends, HTTPException, status, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from langchain_core.language_models import BaseChatModel
 from jose import JWTError
@@ -50,7 +50,7 @@ def get_current_user(request: Request) -> dict:
     """
     # Extract the token directly from the browser's cookies
     token = request.cookies.get("access_token")
-    
+
     if not token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -77,6 +77,7 @@ def get_current_user(request: Request) -> dict:
             detail="Token is invalid or has expired.",
         )
 
+
 def require_paid(current_user: dict = Depends(get_current_user)) -> dict:
     """
     Extends get_current_user — additionally blocks tester-role accounts.
@@ -93,6 +94,7 @@ def require_paid(current_user: dict = Depends(get_current_user)) -> dict:
         )
     return current_user
 
+
 def get_llm() -> BaseChatModel:
     """Return the correct LLM for the current environment."""
     # When using vertex, it uses google cloud authentication by default
@@ -100,11 +102,15 @@ def get_llm() -> BaseChatModel:
     env = os.environ.get("LLM_PROVIDER")
     if env == "gemini":
         from langchain_google_genai import ChatGoogleGenerativeAI
+
         return ChatGoogleGenerativeAI(
             model="gemini-2.5-flash",
             project=os.environ.get("GCP_PROJECT_ID"),
             location=os.environ.get("GCP_LOCATION"),
             vertexai=True,
+            timeout=200,  # Increase the timeout to 200 seconds to prevent premature connection drops
+            max_retries=3,  # Your existing retry guardrail
         )
     from langchain_ollama import ChatOllama
+
     return ChatOllama(model=os.environ.get("LLM_MODEL"))
