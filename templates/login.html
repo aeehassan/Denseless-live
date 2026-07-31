@@ -190,11 +190,16 @@
 
         <!-- Submit Button -->
         <button
+          id="login-submit-btn"
           type="submit"
           class="w-full bg-primary text-on-primary py-xs px-sm rounded-lg font-label-caps text-label-caps flex items-center justify-center gap-xs hover:opacity-90 transition-opacity mt-md shadow-sm"
         >
-          <span>Log In</span>
-          <span class="material-symbols-outlined text-[18px]">login</span>
+          <span id="login-submit-label">Log In</span>
+          <span
+            id="login-submit-icon"
+            class="material-symbols-outlined text-[18px]"
+            >login</span
+          >
         </button>
       </form>
 
@@ -222,6 +227,21 @@
           const usernameError = document.getElementById("username-error");
           const passwordError = document.getElementById("password-error");
           const successAlert = document.getElementById("success-alert");
+          const submitBtn = document.getElementById("login-submit-btn");
+          const submitLabel = document.getElementById("login-submit-label");
+          const submitIcon = document.getElementById("login-submit-icon");
+
+          function setLoading(isLoading) {
+            submitBtn.disabled = isLoading;
+            submitBtn.className = `w-full py-xs px-sm rounded-lg font-label-caps text-label-caps flex items-center justify-center gap-xs transition-opacity mt-md shadow-sm ${
+              isLoading
+                ? "bg-surface-container text-on-surface-variant cursor-not-allowed"
+                : "bg-primary text-on-primary hover:opacity-90"
+            }`;
+            submitLabel.textContent = isLoading ? "Logging in…" : "Log In";
+            submitIcon.textContent = isLoading ? "progress_activity" : "login";
+            submitIcon.classList.toggle("animate-spin", isLoading);
+          }
 
           let isValid = true;
 
@@ -266,7 +286,7 @@
             // Disable form inputs to prevent double submission
             username.disabled = true;
             password.disabled = true;
-            document.querySelector('button[type="submit"]').disabled = true;
+            setLoading(true);
 
             // 1. Send the data to your FastAPI backend
             fetch("/auth/login", {
@@ -274,7 +294,6 @@
               headers: {
                 "Content-Type": "application/json",
               },
-              // Map the frontend 'email' to the backend 'username'
               body: JSON.stringify({
                 username: username.value,
                 password: password.value,
@@ -282,7 +301,6 @@
             })
               .then((response) => {
                 if (!response.ok) {
-                  // If the backend throws a 401 or 404, throw an error to catch it below
                   throw new Error("Invalid credentials or account deleted");
                 }
                 return response.json();
@@ -291,17 +309,19 @@
                 // Show success alert
                 successAlert.classList.remove("hidden");
 
-                // Route to the dashboard after a short delay
+                // Keep the button in a loading/disabled state through the redirect —
+                // no need to re-enable since we're navigating away.
+                submitLabel.textContent = "Redirecting…";
+
                 setTimeout(() => {
                   window.location.href = "/dashboard";
                 }, 1500);
               })
               .catch((error) => {
-                // Re-enable inputs if login fails
+                // Re-enable inputs and reset button if login fails
                 username.disabled = false;
                 password.disabled = false;
-                document.querySelector('button[type="submit"]').disabled =
-                  false;
+                setLoading(false);
 
                 // Show backend error to the user
                 passwordError.textContent = error.message;

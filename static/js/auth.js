@@ -22,7 +22,20 @@ async function handleSignup(event) {
   );
 
   const signupBtn = document.getElementById("signup-btn");
-  const originalBtnText = signupBtn.innerText;
+  const signupBtnLabel = document.getElementById("signup-btn-label");
+  const signupBtnIcon = document.getElementById("signup-btn-icon");
+
+  function setLoading(isLoading) {
+    signupBtn.disabled = isLoading;
+    signupBtn.className = `w-full py-xs px-sm rounded-lg font-label-caps text-label-caps flex items-center justify-center gap-xs transition-opacity mt-md shadow-sm ${
+      isLoading
+        ? "bg-surface-container text-on-surface-variant cursor-not-allowed"
+        : "bg-primary text-on-primary hover:opacity-90"
+    }`;
+    signupBtnLabel.textContent = isLoading ? "Creating Account…" : "Sign Up";
+    signupBtnIcon.textContent = isLoading ? "progress_activity" : "person_add";
+    signupBtnIcon.classList.toggle("animate-spin", isLoading);
+  }
 
   let isValid = true;
 
@@ -58,7 +71,6 @@ async function handleSignup(event) {
     isValid = false;
   }
 
-  // Phone number regex pattern check (e.g., optional '+' followed by 7 to 15 digits/spaces/dashes)
   const phoneRegex = /^\+?[0-9\s\-\(\)]{7,15}$/;
   if (!phoneInput.value.trim()) {
     phoneError.textContent = "Phone number is required.";
@@ -93,8 +105,7 @@ async function handleSignup(event) {
   if (!isValid) return;
 
   // 3. Lock UI & Generate Idempotent UUID
-  signupBtn.disabled = true;
-  signupBtn.innerText = "Creating Account...";
+  setLoading(true);
   const userId = crypto.randomUUID();
 
   // 4. Construct Payload
@@ -120,24 +131,22 @@ async function handleSignup(event) {
     const data = await response.json();
 
     if (response.ok) {
-      alert("Account created successfully! Redirecting to login...");
+      // Keep the button in its loading state through the redirect —
+      // no need to reset since we're navigating away.
+      signupBtnLabel.textContent = "Redirecting…";
       window.location.href = "/auth/login";
     } else {
       usernameError.textContent =
         data.detail || "Signup failed. Username may be taken.";
       usernameError.classList.remove("hidden");
-
-      signupBtn.disabled = false;
-      signupBtn.innerText = originalBtnText;
+      setLoading(false);
     }
   } catch (error) {
     console.error("Network error during signup:", error);
-    alert(
-      "Network error. Don't worry, your progress is safe. Please click sign up again.",
-    );
-
-    signupBtn.disabled = false;
-    signupBtn.innerText = originalBtnText;
+    usernameError.textContent =
+      "Network error. Don't worry, your progress is safe. Please click sign up again.";
+    usernameError.classList.remove("hidden");
+    setLoading(false);
   }
 }
 
