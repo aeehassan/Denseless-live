@@ -257,8 +257,10 @@
         border: 1px solid var(--outline-variant);
         border-radius: 9999px;
         padding: 0.5rem;
-        box-shadow: 0 4px 12px rgba(0,0,0,0.15);
-        transition: background 0.25s ease, border-color 0.25s ease;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+        transition:
+          background 0.25s ease,
+          border-color 0.25s ease;
         cursor: pointer;
       }
       .theme-toggle-float:hover {
@@ -386,10 +388,14 @@
     </div>
 
     <script>
-      // ── Theme toggle ──
-      document.getElementById("theme-toggle")?.addEventListener("click", () => {
-        const isDark = document.documentElement.classList.toggle("dark");
-        localStorage.setItem("theme", isDark ? "dark" : "light");
+      document.addEventListener("DOMContentLoaded", async () => {
+        // ── Theme toggle ──
+        document
+          .getElementById("theme-toggle")
+          ?.addEventListener("click", () => {
+            const isDark = document.documentElement.classList.toggle("dark");
+            localStorage.setItem("theme", isDark ? "dark" : "light");
+          });
       });
 
       // ── Login form logic (unchanged) ──

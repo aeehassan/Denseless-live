@@ -267,6 +267,11 @@ const AppState = {
   sourceMode: "original", // "original" | "condensed" -> from_condensed_notes
 
   isSending: false,
+  // True only while an AI reply is being progressively revealed in the
+  // chat. Kept separate from isSending (which also covers "waiting on the
+  // server") so the UI can swap the "Thinking..." bubble for the actual
+  // streaming text at the right moment.
+  isStreaming: false,
 
   // Remembers the exact payload of a message that failed to send, so a
   // retry reuses the SAME message_id — this is what makes the backend's
@@ -506,6 +511,32 @@ function toggleSourceMode() {
   updateSourceToggleUI();
 }
 
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function escapeHtml(str) {
+  const div = document.createElement("div");
+  div.textContent = str ?? "";
+  return div.innerHTML;
+}
+
+// Converts the markdown the backend returns into sanitized HTML. Falls
+// back to escaped plain text (line breaks preserved) if the marked/
+// DOMPurify CDN scripts fail to load, so a network hiccup never means
+// broken or unsafe output.
+function renderMarkdownToHtml(markdownText) {
+  const text = markdownText ?? "";
+  if (typeof marked === "undefined") {
+    return escapeHtml(text).replace(/\n/g, "<br>");
+  }
+  const rawHtml = marked.parse(text, { breaks: true, gfm: true });
+  if (typeof DOMPurify !== "undefined") {
+    return DOMPurify.sanitize(rawHtml);
+  }
+  return rawHtml;
+}
+
 // =========================================================================
 // RENDER
 // =========================================================================
@@ -683,18 +714,31 @@ function renderWorkspace() {
 
           const bubble = document.createElement("div");
           bubble.className = isAI
-            ? "bg-surface-container-high text-on-surface p-sm rounded-xl rounded-tl-none font-body-sm max-w-[85%] break-words whitespace-pre-wrap"
+            ? "bg-surface-container-high text-on-surface p-sm rounded-xl rounded-tl-none font-body-sm max-w-[85%] break-words"
             : "bg-primary text-on-primary p-sm rounded-xl rounded-tr-none font-body-sm max-w-[85%] break-words whitespace-pre-wrap";
           if (msg.failed) bubble.classList.add("opacity-50");
-          bubble.textContent = msg.content;
+
+          if (isAI) {
+            // The backend's answer is markdown — render it to real HTML
+            // instead of dumping raw "**" / "#" characters on screen.
+            bubble.classList.add("md-content");
+            bubble.innerHTML = renderMarkdownToHtml(msg.content);
+            if (msg.streaming) bubble.classList.add("md-stream-cursor");
+          } else {
+            bubble.textContent = msg.content;
+          }
 
           wrapper.appendChild(label);
           wrapper.appendChild(bubble);
           inner.appendChild(wrapper);
         });
 
+        // "Thinking..." only shows while we're waiting on the network — once
+        // the answer streams in, the bubble above (with md-stream-cursor)
+        // takes over as the visible progress indicator.
         if (
           AppState.isSending &&
+          !AppState.isStreaming &&
           activeThreadIndex ===
             (AppState.failedMessage?.threadIndex ?? activeThreadIndex)
         ) {
@@ -849,6 +893,35 @@ async function handleDeleteConversation(chatId, index) {
 // MESSAGING
 // =========================================================================
 
+// Reveals an AI answer progressively instead of dumping it in all at once.
+// Chunked by characters (not words) so long unbroken tokens — URLs, code —
+// still stream smoothly. Markdown is re-parsed on every tick, which is
+// cheap at chat-message scale and means formatting "resolves" live as text
+// streams in (a half-typed "**bold" briefly shows as plain text, then
+// becomes bold once the closing "**" arrives — same behavior you'd see in
+// any modern LLM chat UI).
+const STREAM_CHUNK_CHARS = 4;
+const STREAM_TICK_MS = 20;
+
+async function streamAIReply(thread, fullText) {
+  const text = fullText || "";
+  const msg = { role: "ai", content: "", streaming: true };
+  thread.messages.push(msg);
+  AppState.isStreaming = true;
+  renderWorkspace();
+
+  for (let i = STREAM_CHUNK_CHARS; i < text.length; i += STREAM_CHUNK_CHARS) {
+    msg.content = text.slice(0, i);
+    renderWorkspace();
+    await sleep(STREAM_TICK_MS);
+  }
+
+  msg.content = text;
+  msg.streaming = false;
+  AppState.isStreaming = false;
+  renderWorkspace();
+}
+
 async function sendChatMessage(input) {
   if (!input || AppState.isSending) return;
 
@@ -886,10 +959,12 @@ async function sendChatMessage(input) {
       prompt,
       isCondensed,
     );
-    activeThread.messages.push({ role: "ai", content: data.answer });
+    stopThinkingAnimation();
     activeThread.turn_count = (activeThread.turn_count || 0) + 1;
     activeThread.updated_at = new Date().toISOString();
+    await streamAIReply(activeThread, data.answer);
   } catch (err) {
+    stopThinkingAnimation();
     activeThread.messages.pop(); // remove the optimistic bubble by default
     if (err instanceof NoTokensError) {
       alert(err.message);
@@ -921,6 +996,7 @@ async function sendChatMessage(input) {
   } finally {
     stopThinkingAnimation();
     AppState.isSending = false;
+    AppState.isStreaming = false;
     renderWorkspace();
   }
 }
@@ -944,12 +1020,14 @@ async function retryFailedMessage() {
       fm.prompt,
       fm.isCondensed,
     );
+    stopThinkingAnimation();
     const failedMsg = [...activeThread.messages]
       .reverse()
       .find((m) => m.role === "human" && m.failed && m.content === fm.prompt);
     if (failedMsg) delete failedMsg.failed;
-    activeThread.messages.push({ role: "ai", content: data.answer });
+    await streamAIReply(activeThread, data.answer);
   } catch (err) {
+    stopThinkingAnimation();
     if (err instanceof NoTokensError) {
       alert(err.message);
     } else if (err instanceof StillProcessingError) {
@@ -963,6 +1041,7 @@ async function retryFailedMessage() {
   } finally {
     stopThinkingAnimation();
     AppState.isSending = false;
+    AppState.isStreaming = false;
     renderWorkspace();
   }
 }

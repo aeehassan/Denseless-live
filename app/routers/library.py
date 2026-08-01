@@ -917,7 +917,7 @@ async def generate_topic_notes(
     except Exception as exc:
         logger.error(f"Failed to clean stale note rows for topic {topic_id}: {exc}")
         # Non-fatal — proceed anyway; worst case is the pre-existing duplicate-row risk
-        
+
     # Pre-insert now (previously this only happened inside _reingest_pdf,
     # which never runs if generation aborts early — leaving no row to fail).
     try:
