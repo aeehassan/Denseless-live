@@ -214,6 +214,7 @@ def _enrich_topics(topics: list) -> List[TopicResponse]:
                 has_original_notes=flags.get("original", False),
                 has_condensed_notes=flags.get("condensed", False),
                 condensed_notes_status=status_map.get(t["id"]),  # NEW
+                pretest_completed=t.get("pretest_completed", False), # NEW
             )
         )
     return enriched
@@ -489,7 +490,7 @@ def list_topics(course_id: UUID, current_user: dict = Depends(get_current_user))
     try:
         resp = (
             supabase.table("topics")
-            .select("id, course_id, title, created_at")
+            .select("id, course_id, title, created_at, pretest_completed")
             .eq("course_id", str(course_id))
             .eq("user_id", user_id)
             .order("created_at", desc=False)

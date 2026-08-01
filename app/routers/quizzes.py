@@ -617,6 +617,9 @@ def submit_and_evaluate_quiz(
             quiz_id=quiz_id_str,
             llm=llm,
         )
+        supabase.table("topics").update({"pretest_completed": True}).eq(
+            "id", str(topic_id)
+        ).eq("user_id", user_id).execute()
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

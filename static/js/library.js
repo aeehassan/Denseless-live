@@ -466,7 +466,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (readyBadge) {
           readyBadge.addEventListener("click", (e) => {
             e.stopPropagation(); // Prevent bubbling
-            if (userRole === "tester") {
+            if (userRole === "tester" && !topic.pretest_completed) {
               showToast(
                 "Take a quick quiz on this topic first — it helps the AI teach you better once you start studying.",
               );

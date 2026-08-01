@@ -42,6 +42,7 @@ class TopicResponse(BaseModel):
     has_original_notes: bool = False
     has_condensed_notes: bool = False
     condensed_notes_status: Optional[str] = None
+    pretest_completed: bool = False
 
 
 class TopicsListResponse(BaseModel):
