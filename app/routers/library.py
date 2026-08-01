@@ -185,14 +185,13 @@ def _get_notes_types(topic_ids: List[str]) -> dict:
     return result
 
 
-def _enrich_topics(topics: list) -> List[TopicResponse]:
+def _enrich_topics(topics: list, user_id: str) -> List[TopicResponse]:
     if not topics:
         return []
     topic_ids = [t["id"] for t in topics]
     notes_map = _get_notes_types(topic_ids)
+    pretest_map = _get_pretest_completion(topic_ids, user_id)  # NEW
 
-    # NEW — pull condensed-note status directly so the frontend can tell
-    # "generating" apart from "failed" apart from "ready" during polling.
     status_resp = (
         supabase.table("notes")
         .select("topic_id, status")
@@ -213,11 +212,55 @@ def _enrich_topics(topics: list) -> List[TopicResponse]:
                 created_at=t["created_at"],
                 has_original_notes=flags.get("original", False),
                 has_condensed_notes=flags.get("condensed", False),
-                condensed_notes_status=status_map.get(t["id"]),  # NEW
-                pretest_completed=t.get("pretest_completed", False), # NEW
+                condensed_notes_status=status_map.get(t["id"]),
+                pretest_completed=pretest_map.get(t["id"], False),  # NEW
             )
         )
     return enriched
+
+def _get_pretest_completion(topic_ids: List[str], user_id: str) -> dict:
+    """Returns {topic_id: bool} — whether a comprehension pretest (attempt_number 0)
+    exists for this user's student_topics row on each topic."""
+    if not topic_ids:
+        return {}
+    try:
+        st_resp = (
+            supabase.table("student_topics")
+            .select("id, topic_id")
+            .eq("user_id", user_id)
+            .in_("topic_id", topic_ids)
+            .execute()
+        )
+    except Exception as e:
+        logger.error(f"Database error fetching student_topics: {e}")
+        return {tid: False for tid in topic_ids}
+
+    student_topic_rows = st_resp.data or []
+    st_id_to_topic_id = {row["id"]: row["topic_id"] for row in student_topic_rows}
+    student_topic_ids = list(st_id_to_topic_id.keys())
+
+    result = {tid: False for tid in topic_ids}
+    if not student_topic_ids:
+        return result
+
+    try:
+        scores_resp = (
+            supabase.table("topic_scores")
+            .select("student_topic_id")
+            .in_("student_topic_id", student_topic_ids)
+            .eq("score_type", "comprehension")
+            .eq("attempt_number", 0)
+            .execute()
+        )
+    except Exception as e:
+        logger.error(f"Database error fetching topic_scores: {e}")
+        return result
+
+    for row in scores_resp.data or []:
+        tid = st_id_to_topic_id.get(row["student_topic_id"])
+        if tid:
+            result[tid] = True
+    return result
 
 
 def _validate_pdf(file: UploadFile, contents: bytes) -> None:
@@ -490,7 +533,7 @@ def list_topics(course_id: UUID, current_user: dict = Depends(get_current_user))
     try:
         resp = (
             supabase.table("topics")
-            .select("id, course_id, title, created_at, pretest_completed")
+            .select("id, course_id, title, created_at")
             .eq("course_id", str(course_id))
             .eq("user_id", user_id)
             .order("created_at", desc=False)
@@ -507,7 +550,7 @@ def list_topics(course_id: UUID, current_user: dict = Depends(get_current_user))
     return TopicsListResponse(
         course_name=course["name"],
         course_id=course_id,
-        topics=_enrich_topics(topics),
+        topics=_enrich_topics(topics, user_id),
         total=len(topics),
     )
 
@@ -725,10 +768,6 @@ async def create_topic(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to process document embeddings.",
         )
-
-    # --- NEW: ACTIVATE THE TOPIC ---
-    # Only runs after Storage and Vector Store succeed!
-    supabase.table("topics").update({"status": "active"}).eq("id", topic_id).execute()
 
     # Get the final created_at timestamp for the response
     final_topic = (
