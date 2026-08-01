@@ -6,12 +6,37 @@ let activeTab = "all"; // NEW: Track the selected tab
 const activePolls = {};
 const userRole = document.body.dataset.userRole || "";
 
+function showToast(message) {
+  const toast = document.createElement("div");
+  toast.className =
+    "fixed bottom-4 right-4 flex items-center gap-sm bg-white text-gray-900 px-md py-sm rounded-lg shadow-lg z-[9999] font-body-sm border border-gray-200";
+
+  toast.innerHTML = `
+    <svg xmlns="http://www.w3.org/2000/svg" class="shrink-0" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"></path>
+      <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+    </svg>
+    <span></span>
+  `;
+  toast.querySelector("span").textContent = message;
+
+  document.body.appendChild(toast);
+  setTimeout(() => toast.remove(), 5000);
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   // ── Theme toggle ──
   document.getElementById("theme-toggle")?.addEventListener("click", () => {
     const isDark = document.documentElement.classList.toggle("dark");
     localStorage.setItem("theme", isDark ? "dark" : "light");
   });
+
+  const pendingToast = sessionStorage.getItem("toast_message");
+  if (pendingToast) {
+    showToast(pendingToast);
+    sessionStorage.removeItem("toast_message");
+  }
+
   // =========================================================================
   // COURSE SEARCH FILTER
   // =========================================================================
@@ -60,24 +85,6 @@ document.addEventListener("DOMContentLoaded", () => {
   const closeCourseCancelBtn = document.getElementById(
     "close-course-modal-cancel-btn",
   );
-
-  function showToast(message) {
-    const toast = document.createElement("div");
-    toast.className =
-      "fixed bottom-4 right-4 flex items-center gap-sm bg-white text-gray-900 px-md py-sm rounded-lg shadow-lg z-[9999] font-body-sm border border-gray-200";
-
-    toast.innerHTML = `
-    <svg xmlns="http://www.w3.org/2000/svg" class="shrink-0" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"></path>
-      <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
-    </svg>
-    <span></span>
-  `;
-    toast.querySelector("span").textContent = message;
-
-    document.body.appendChild(toast);
-    setTimeout(() => toast.remove(), 5000);
-  }
 
   function hideCourseModal() {
     if (courseModal) {
@@ -745,12 +752,12 @@ function startPolling(courseId, topicId) {
   if (activePolls[topicId]) return;
 
   let attempts = 0;
-  const maxAttempts = 30; // 15 attempts * 20 seconds = 10 minutes timeout
+  const maxAttempts = 45; // 3 attempts = 1 minute (1 interval/attempt is 20s) — 45 attempts = 15 min timeout
 
   activePolls[topicId] = setInterval(async () => {
     attempts++;
 
-    // If it takes longer than 5 minutes, assume failure and kill the loop
+    // If it takes longer than 10 minutes, assume failure and kill the loop
     if (attempts > maxAttempts) {
       clearInterval(activePolls[topicId]);
       delete activePolls[topicId];
@@ -828,6 +835,7 @@ async function deleteCourse(courseId) {
     if (response.ok) {
       // Because courses are SSR, reloading the page is the cleanest way
       // to wipe the state, remove the element, and reset the UI.
+      sessionStorage.setItem("toast_message", "Course deleted successfully!");
       window.location.reload();
     } else {
       const data = await response.json();
@@ -911,6 +919,7 @@ async function deleteTopic(courseId, topicId) {
     if (response.ok) {
       // Trigger a UI refresh to remove the card from the list
       document.querySelector(`[data-course-id="${courseId}"]`).click();
+      showToast("Topic deleted successfully!");
     } else {
       const data = await response.json();
       alert("Failed to delete topic: " + data.detail);
