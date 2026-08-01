@@ -305,7 +305,12 @@ def list_courses(request: Request, current_user: dict = Depends(get_current_user
     return templates.TemplateResponse(
         request,
         "library.html",
-        {"request": request, "courses": courses, "tokens_remaining": tokens},
+        {
+            "request": request,
+            "courses": courses,
+            "tokens_remaining": tokens,
+            "user_role": current_user["role"],
+        },
     )
 
 

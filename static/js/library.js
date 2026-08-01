@@ -4,6 +4,7 @@ let currentTopics = []; // NEW: Store the fetched topics
 let activeTab = "all"; // NEW: Track the selected tab
 // Track active polling intervals to prevent duplicate requests
 const activePolls = {};
+const userRole = document.body.dataset.userRole || "";
 
 document.addEventListener("DOMContentLoaded", () => {
   // ── Theme toggle ──
@@ -68,7 +69,6 @@ document.addEventListener("DOMContentLoaded", () => {
     document.body.appendChild(toast);
     setTimeout(() => toast.remove(), 5000);
   }
-
 
   function hideCourseModal() {
     if (courseModal) {
@@ -466,7 +466,13 @@ document.addEventListener("DOMContentLoaded", () => {
         if (readyBadge) {
           readyBadge.addEventListener("click", (e) => {
             e.stopPropagation(); // Prevent bubbling
-            goToStudyWorkspace(activeCourseId, topic.id);
+            if (userRole === "tester") {
+              showToast(
+                "Take a quick quiz on this topic first — it helps the AI teach you better once you start studying.",
+              );
+            } else {
+              goToStudyWorkspace(activeCourseId, topic.id);
+            }
           });
         }
       } else {
@@ -566,8 +572,14 @@ document.addEventListener("DOMContentLoaded", () => {
 
         if (response.ok) {
           window.location.reload();
+        } else if (response.status === 403) {
+          showToast("Testers are limited to 1 course.");
+          submitCreateCourseBtn.disabled = false;
         } else {
-          console.error("Failed to create course");
+          const body = await response.json().catch(() => ({}));
+          showToast(
+            body.detail || "Failed to create course. Please try again.",
+          );
           submitCreateCourseBtn.disabled = false;
         }
       } catch (error) {
