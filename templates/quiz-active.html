@@ -819,6 +819,17 @@
         document.getElementById("btn-previous").style.visibility =
           currentQuestionIndex === 0 ? "hidden" : "visible";
         document.getElementById("btn-previous").disabled = submitting;
+        document
+          .getElementById("btn-previous")
+          .classList.toggle("cursor-not-allowed", submitting);
+
+        document.getElementById("btn-exit-quiz").disabled = submitting;
+        document
+          .getElementById("btn-exit-quiz")
+          .classList.toggle("opacity-50", submitting);
+        document
+          .getElementById("btn-exit-quiz")
+          .classList.toggle("cursor-not-allowed", submitting);
 
         // Next/Finish button label + icon
         const nextBtn = document.getElementById("btn-next");
@@ -904,6 +915,7 @@
         document
           .getElementById("btn-exit-quiz")
           .addEventListener("click", () => {
+            if (AppState.submitting) return;
             if (
               confirm(
                 "Are you sure you want to exit this quiz? Your progress will be lost.",
