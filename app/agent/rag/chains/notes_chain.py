@@ -105,7 +105,7 @@ logging.basicConfig(level=logging.INFO)
 USE_GEMINI: bool = True
 
 # Seconds to sleep between section LLM calls when USE_GEMINI is True.
-# 5 s gap → max 12 RPM, comfortably under the 15 RPM free-tier ceiling.
+# 2 s gap → max 12 RPM, comfortably under the 15 RPM free-tier ceiling.
 _REQUEST_DELAY_SECONDS: int = 2
 
 # Backoff schedule (seconds) for RPM errors.]
@@ -1234,9 +1234,11 @@ def run_notes_chain(
                 }
 
     Raises:
-        ValueError:   If learning_pace is invalid or topic_map is empty.
-        RuntimeError: If PDF construction fails, or if a non-rate-limit
-                      section failure propagates unexpectedly.
+        ValueError:                     If learning_pace is invalid or topic_map is empty.
+        NotesGenerationUnavailableError: If _MAX_SECTION_FAILURES is reached, or the
+                                         daily/RPM rate limit is exhausted, before
+                                         PDF construction. No PDF is built in this case.
+        RuntimeError:                   If PDF construction or re-ingestion fails.
 
     Example call from a router:
         topic_map = get_topic_chunks(store=store)
@@ -1287,16 +1289,11 @@ def run_notes_chain(
     )
     print(f"[notes_chain] Sections to process: {len(topic_map)}")
 
-    # Accumulate token usage across all LLM calls
     total_input_tokens = 0
     total_output_tokens = 0
 
     # ── Step 0: Topic relatedness pre-call ───────────────────────────────────
-    relatedness = {
-        "is_buildup": False,
-        "related_topic": "",
-        "relation": "none",
-    }  # safe default
+    relatedness = {"is_buildup": False, "related_topic": "", "relation": "none"}
 
     if weak_topics or strong_topics:
         try:
@@ -1309,9 +1306,7 @@ def run_notes_chain(
             precall_usage = getattr(precall_response, "usage_metadata", {})
             total_input_tokens += precall_usage.get("input_tokens", 0)
             total_output_tokens += precall_usage.get("output_tokens", 0)
-
         except RuntimeError:
-            # Non-fatal — default to neutral if pre-call fails
             print(
                 "[notes_chain] ⚠ Pre-call failed — defaulting to neutral elaboration mode."
             )
@@ -1323,11 +1318,10 @@ def run_notes_chain(
     running_summary: List[str] = []
     total_sections = len(topic_map)
     sections_done = 0
+    section_failures = 0  # NEW — count of sections that never produced real content
+    abort_run = False  # NEW — set True the instant we must stop everything
 
     for idx, (heading, chunks) in enumerate(topic_map.items(), start=1):
-        # Inter-section throttle — only when hitting the Gemini API.
-        # Applied before the call (except for the very first section)
-        # to stay under the free-tier RPM ceiling.
         if USE_GEMINI and idx > 1:
             print(
                 f"[notes_chain] ⏳ Throttle: sleeping {_REQUEST_DELAY_SECONDS}s before next section."
@@ -1338,14 +1332,12 @@ def run_notes_chain(
             f"\n[notes_chain] Processing section {idx}/{total_sections}: '{heading[:50]}'"
         )
 
-        # Sanitise heading
         _, is_flagged = _sanitise_heading(heading)
 
         parsed = None
         all_responses = []
+        rate_limit_hit = False  # NEW — replaces the broken locals().get("e") check
 
-        # Retry loop — handles both hard failures (RuntimeError) and
-        # silent empty content returned by the LLM
         for attempt in range(1, _MAX_EMPTY_RETRIES + 1):
             try:
                 parsed, responses = _call_section_llm(
@@ -1360,8 +1352,6 @@ def run_notes_chain(
                 )
                 all_responses.extend(responses)
 
-                # Treat empty condensed_content as a retriable failure —
-                # LLM succeeded structurally but returned nothing useful
                 condensed_content = parsed.get("condensed_content", "")
                 if not condensed_content or not str(condensed_content).strip():
                     print(
@@ -1371,10 +1361,9 @@ def run_notes_chain(
                     parsed = None
                     continue
 
-                break  # content is valid — exit retry loop
+                break  # valid content — exit retry loop
 
             except RateLimitExhaustedError as e:
-                # Accumulate tokens from any partial attempts before exiting
                 for resp in all_responses:
                     resp_usage = getattr(resp, "usage_metadata", None)
                     if resp_usage:
@@ -1382,21 +1371,17 @@ def run_notes_chain(
                         total_output_tokens += resp_usage.get("output_tokens", 0)
 
                 if e.kind == "rpd":
-                    # Daily quota — cannot recover. Build partial PDF now.
                     print(
                         f"[notes_chain] ✗ Daily quota exhausted at section "
-                        f"{idx}/{total_sections}. Building partial PDF "
-                        f"({sections_done} section(s) completed)."
+                        f"{idx}/{total_sections}. Aborting."
                     )
                 else:
-                    # RPM retries exhausted despite backoff — treat as terminal
                     print(
                         f"[notes_chain] ✗ RPM retries exhausted at section "
-                        f"{idx}/{total_sections}. Building partial PDF "
-                        f"({sections_done} section(s) completed)."
+                        f"{idx}/{total_sections}. Aborting."
                     )
 
-                # Break out of both the empty-retry loop and the section loop
+                rate_limit_hit = True  # NEW
                 parsed = None
                 break  # exits empty-retry loop
 
@@ -1407,33 +1392,39 @@ def run_notes_chain(
                 )
                 continue
 
-        # Accumulate token usage from ALL attempts (including retries)
         for resp in all_responses:
             resp_usage = getattr(resp, "usage_metadata", None)
             if resp_usage is None:
-                # Ollama locally doesn't always report token usage.
-                # In production against Gemini this will never be None.
                 continue
             total_input_tokens += resp_usage.get("input_tokens", 0)
             total_output_tokens += resp_usage.get("output_tokens", 0)
 
-        # Check if we broke out due to RateLimitExhaustedError
-        # (detected by no section appended AND quota signals already printed)
-        if parsed is None and isinstance(locals().get("e"), RateLimitExhaustedError):
-            break  # exit the outer section loop → build partial PDF
+        # ── Rate-limit exhaustion → abort immediately, no partial PDF ────────
+        if rate_limit_hit:
+            abort_run = True  # NEW
+            break  # exit the outer section loop right now
 
-        # All retry attempts exhausted — last resort placeholder
+        # ── Section failed after all its own retries ─────────────────────────
         if parsed is None:
             print(
                 f"[notes_chain] ✗ Section '{heading[:50]}' failed after "
-                f"{_MAX_EMPTY_RETRIES} attempts. Inserting placeholder."
+                f"{_MAX_EMPTY_RETRIES} attempts."
             )
+            section_failures += 1  # NEW
+
+            if section_failures >= _MAX_SECTION_FAILURES:
+                print(
+                    f"[notes_chain] ✗ {section_failures} section failure(s) reached "
+                    f"threshold ({_MAX_SECTION_FAILURES}) — aborting."
+                )
+                abort_run = True  # NEW
+                break  # NEW — exit outer loop immediately
+
             notes_json[heading] = "[Content could not be generated for this section.]"
             running_summary.append(f"Section '{heading}' could not be processed.")
             sections_done += 1
             continue
 
-        # Extract fields from LLM response
         clean_heading = parsed.get("section_heading", heading)
         condensed_content = parsed.get("condensed_content", "")
         section_summary = parsed.get("section_summary", "")
@@ -1444,23 +1435,30 @@ def run_notes_chain(
 
         print(f"[notes_chain] ✓ Section '{clean_heading[:50]}' condensed.")
 
+    # ── Step 2.5: Hard stop — never reach PDF/reingest on abort ──────────────
+    if abort_run:
+        raise NotesGenerationUnavailableError(
+            f"Aborted for student {student_id}, topic '{current_topic}': "
+            f"{section_failures} section failure(s) out of {total_sections} "
+            f"processed, or rate-limit exhaustion. No PDF was built."
+        )
+
     # ── Step 3: Build PDF ─────────────────────────────────────────────────────
-    # notes_json may be partial if quota was hit — _build_pdf handles any size.
     pdf_path = _build_pdf(
         notes_json=notes_json,
         student_id=student_id,
         current_topic=current_topic,
     )
 
-    # ── Step 4: Re-ingest condensed PDF into Supabasa ───────────────────────────
+    # ── Step 4: Re-ingest condensed PDF into Supabase ────────────────────────
     _reingest_pdf(
-        pdf_path=pdf_path,  # Path object, built earlier in the chain
-        student_id=student_id,  # already a param on run_notes_chain
-        current_topic=current_topic,  # already a param on run_notes_chain
-        course=course,  # already a param on run_notes_chain
-        embedder=embedder,  # already a param on run_notes_chain
-        store=store,  # already a param on run_notes_chain
-        learning_pace=learning_pace,  # already a param on run_notes_chain
+        pdf_path=pdf_path,
+        student_id=student_id,
+        current_topic=current_topic,
+        course=course,
+        embedder=embedder,
+        store=store,
+        learning_pace=learning_pace,
     )
 
     # ── Step 5: Build synthetic response for token_guard ─────────────────────
@@ -1475,12 +1473,6 @@ def run_notes_chain(
     )
 
     class _SyntheticResponse:
-        """
-        Lightweight response wrapper returned to token_guard.
-        Carries the PDF path as content and accumulated token usage.
-        content may represent a partial PDF if quota was exhausted.
-        """
-
         def __init__(self, pdf_path: Path, input_t: int, output_t: int, total_t: int):
             self.content = str(pdf_path)
             self.usage_metadata = {
