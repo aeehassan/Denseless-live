@@ -22,6 +22,8 @@ from fastapi import Depends, HTTPException, status, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from langchain_core.language_models import BaseChatModel
 from jose import JWTError
+from langchain_google_genai import ChatGoogleGenerativeAI
+from langchain_ollama import ChatOllama
 
 from app.core.security import decode_access_token
 
@@ -101,8 +103,6 @@ def get_llm() -> BaseChatModel:
     # instead of the standard gemini api key. I'll forcibly auth with key
     env = os.environ.get("LLM_PROVIDER")
     if env == "gemini":
-        from langchain_google_genai import ChatGoogleGenerativeAI
-
         return ChatGoogleGenerativeAI(
             model="gemini-2.5-flash",
             project=os.environ.get("GCP_PROJECT_ID"),
@@ -111,6 +111,5 @@ def get_llm() -> BaseChatModel:
             timeout=200,  # Increase the timeout to 200 seconds to prevent premature connection drops
             max_retries=3,  # Your existing retry guardrail
         )
-    from langchain_ollama import ChatOllama
 
     return ChatOllama(model=os.environ.get("LLM_MODEL"))

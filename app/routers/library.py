@@ -895,6 +895,29 @@ async def generate_topic_notes(
             detail="Failed to retrieve document text.",
         )
 
+        # Clean up any stale/failed row for this topic before starting fresh.
+    # Prevents duplicate condensed-notes rows, which _reingest_pdf's
+    # existing_note lookup isn't equipped to disambiguate.
+    try:
+        stale = (
+            supabase.table("notes")
+            .select("id, storage_path")
+            .eq("topic_id", str(topic_id))
+            .eq("type", "condensed")
+            .neq("status", "active")
+            .execute()
+        )
+        for row in stale.data or []:
+            if row.get("storage_path"):
+                try:
+                    supabase.storage.from_(STORAGE_BUCKET).remove([row["storage_path"]])
+                except Exception:
+                    pass  # best-effort; cron sweep will catch anything missed
+            supabase.table("notes").delete().eq("id", row["id"]).execute()
+    except Exception as exc:
+        logger.error(f"Failed to clean stale note rows for topic {topic_id}: {exc}")
+        # Non-fatal — proceed anyway; worst case is the pre-existing duplicate-row risk
+        
     # Pre-insert now (previously this only happened inside _reingest_pdf,
     # which never runs if generation aborts early — leaving no row to fail).
     try:
