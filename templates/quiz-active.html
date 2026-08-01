@@ -835,12 +835,15 @@
         if (submitting) {
           nextLabel.textContent = "Submitting…";
           nextIcon.textContent = "progress_activity";
+          nextIcon.classList.add("animate-spin");
         } else if (isLastQuestion) {
           nextLabel.textContent = "Finish and Submit";
           nextIcon.textContent = "check_circle";
+          nextIcon.classList.remove("animate-spin");
         } else {
           nextLabel.textContent = "Next";
           nextIcon.textContent = "arrow_forward";
+          nextIcon.classList.remove("animate-spin");
         }
 
         // Backend only supports open-ended questions right now — always show the textarea.
@@ -860,45 +863,28 @@
       // ---- Submit -------------------------------------------------------------------
 
       async function submitQuiz() {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 30000); // 30 sec timeout
+        const answers = Object.entries(AppState.userAnswers).map(
+          ([question_id, student_answer]) => ({
+            question_id,
+            student_answer,
+          }),
+        );
 
-        try {
-          const answers = Object.entries(AppState.userAnswers).map(
-            ([question_id, student_answer]) => ({
-              question_id,
-              student_answer,
-            }),
-          );
+        const res = await fetch(`/quizzes/${AppState.quizId}/submit`, {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            quiz_phase: AppState.quizPhase,
+            answers,
+          }),
+        });
 
-          const res = await fetch(`/quizzes/${AppState.quizId}/submit`, {
-            method: "POST",
-            credentials: "include",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              quiz_phase: AppState.quizPhase,
-              answers,
-            }),
-            signal: controller.signal, // enables timeout via abort
-          });
-
-          clearTimeout(timeoutId);
-
-          if (!res.ok) {
-            const err = await res.json().catch(() => ({}));
-            throw new Error(err.detail || `Submit failed: ${res.status}`);
-          }
-          return res.json();
-        } catch (error) {
-          clearTimeout(timeoutId);
-          // Re-throw so the outer catch handles it, but add a friendly message for AbortError
-          if (error.name === "AbortError") {
-            throw new Error(
-              "Request timed out. Please check your connection and try again.",
-            );
-          }
-          throw error;
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || `Submit failed: ${res.status}`);
         }
+        return res.json();
       }
 
       // ---- Init ---------------------------------------------------------------
