@@ -768,6 +768,12 @@ async def create_topic(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to process document embeddings.",
         )
+        
+    # --- ACTIVATE THE TOPIC ---
+    # Only runs after Storage and Vector Store succeed!
+    supabase.table("topics").update({"status": "active"}).eq(
+        "id", topic_id
+    ).eq("user_id", user_id).execute()
 
     # Get the final created_at timestamp for the response
     final_topic = (
