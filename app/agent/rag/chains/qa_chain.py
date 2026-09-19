@@ -37,6 +37,7 @@ NOTE on LangMem imports:
 import json
 import logging
 import time
+import uuid
 from datetime import datetime
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
@@ -581,6 +582,7 @@ def _update_ltm(
             if content and content.strip():
                 supabase.table("ltm_memories").insert(
                     {
+                        "id": str(uuid.uuid4()),
                         "user_id": student_id,
                         "value": content.strip(),
                     }

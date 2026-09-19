@@ -404,42 +404,6 @@ async function deleteConversationOnServer(topicId, chatId) {
   if (!res.ok) throw new Error(`Failed to delete conversation (${res.status})`);
   return res.json(); // SuccessResponse
 }
-async function consumeSSEStream(response, { onDelta, onDone, onError }) {
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-
-    let boundary;
-    while ((boundary = buffer.indexOf("\n\n")) !== -1) {
-      const rawEvent = buffer.slice(0, boundary);
-      buffer = buffer.slice(boundary + 2);
-
-      let eventType = "message";
-      let dataLine = "";
-      for (const line of rawEvent.split("\n")) {
-        if (line.startsWith("event:")) eventType = line.slice(6).trim();
-        else if (line.startsWith("data:")) dataLine = line.slice(5).trim();
-      }
-      if (!dataLine) continue;
-
-      let payload;
-      try {
-        payload = JSON.parse(dataLine);
-      } catch {
-        continue;
-      }
-
-      if (eventType === "delta") onDelta(payload.text);
-      else if (eventType === "done") onDone(payload.answer);
-      else if (eventType === "error") onError(payload.message);
-    }
-  }
-}
 async function postMessageToServer(
   topicId,
   chatId,
@@ -474,25 +438,73 @@ async function postMessageToServer(
       "You have no tokens remaining. Please upgrade your plan.",
     );
   }
-  // Anything non-OK here happened BEFORE streaming started (idempotency
-  // check, token gate, ownership lookups) — same retryable-503 semantics
-  // as before.
   if (!res.ok) throw new Error(`Failed to send message (${res.status})`);
 
-  // From here on it's a 200 OK SSE stream. A failure now arrives as an
-  // "error" event inside the stream rather than an HTTP status.
-  return new Promise((resolve, reject) => {
-    consumeSSEStream(res, {
-      onDelta: (text) => onDelta && onDelta(text),
-      onDone: (answer) => {
-        onDone && onDone(answer);
-        resolve({ answer });
-      },
-      onError: (message) => reject(new Error(message)),
-    }).catch(reject);
-  });
-}
+  const contentType = res.headers.get("content-type") || "";
 
+  // Safety net: if this ever isn't actually a stream (wrong endpoint,
+  // a proxy that stripped it, etc.), fall back to plain JSON instead of
+  // crashing with a cryptic parse error.
+  if (!contentType.includes("text/event-stream")) {
+    const data = await res.json();
+    onDone && onDone(data.answer);
+    return data;
+  }
+
+  // Read and parse the SSE stream ourselves, inline — no dependency on
+  // any other function in the file.
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let finalAnswer = null;
+  let streamError = null;
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+
+    let boundary;
+    while ((boundary = buffer.indexOf("\n\n")) !== -1) {
+      const rawEvent = buffer.slice(0, boundary);
+      buffer = buffer.slice(boundary + 2);
+
+      let eventType = "message";
+      let dataLine = "";
+      for (const line of rawEvent.split("\n")) {
+        if (line.startsWith("event:")) eventType = line.slice(6).trim();
+        else if (line.startsWith("data:")) dataLine = line.slice(5).trim();
+      }
+      if (!dataLine) continue;
+
+      let payloadObj;
+      try {
+        payloadObj = JSON.parse(dataLine);
+      } catch (parseErr) {
+        console.error("SSE frame had non-JSON data line, skipping:", dataLine);
+        continue;
+      }
+
+      if (eventType === "delta") {
+        onDelta && onDelta(payloadObj.text);
+      } else if (eventType === "done") {
+        finalAnswer = payloadObj.answer;
+        onDone && onDone(payloadObj.answer);
+      } else if (eventType === "error") {
+        streamError = payloadObj.message;
+      }
+    }
+  }
+
+  if (streamError) throw new Error(streamError);
+  if (finalAnswer === null) {
+    throw new Error(
+      "Stream ended without a completion event — the connection may have dropped mid-response.",
+    );
+  }
+  return { answer: finalAnswer };
+}
+//
 // =========================================================================
 // HELPERS
 // =========================================================================
@@ -1077,28 +1089,38 @@ async function retryFailedMessage() {
   let aiMsg = null;
 
   try {
-    await postMessageToServer(fm.topicId, fm.chatId, fm.messageId, fm.prompt, fm.isCondensed, {
-      onDelta: (text) => {
-        if (!aiMsg) {
-          stopThinkingAnimation();
-          const failedMsg = [...activeThread.messages]
-            .reverse()
-            .find((m) => m.role === "human" && m.failed && m.content === fm.prompt);
-          if (failedMsg) delete failedMsg.failed;
-          aiMsg = { role: "ai", content: "", streaming: true };
-          activeThread.messages.push(aiMsg);
-          AppState.isStreaming = true;
-        }
-        aiMsg.content += text;
-        renderWorkspace();
+    await postMessageToServer(
+      fm.topicId,
+      fm.chatId,
+      fm.messageId,
+      fm.prompt,
+      fm.isCondensed,
+      {
+        onDelta: (text) => {
+          if (!aiMsg) {
+            stopThinkingAnimation();
+            const failedMsg = [...activeThread.messages]
+              .reverse()
+              .find(
+                (m) =>
+                  m.role === "human" && m.failed && m.content === fm.prompt,
+              );
+            if (failedMsg) delete failedMsg.failed;
+            aiMsg = { role: "ai", content: "", streaming: true };
+            activeThread.messages.push(aiMsg);
+            AppState.isStreaming = true;
+          }
+          aiMsg.content += text;
+          renderWorkspace();
+        },
+        onDone: (answer) => {
+          if (aiMsg) {
+            aiMsg.content = answer;
+            aiMsg.streaming = false;
+          }
+        },
       },
-      onDone: (answer) => {
-        if (aiMsg) {
-          aiMsg.content = answer;
-          aiMsg.streaming = false;
-        }
-      },
-    });
+    );
     stopThinkingAnimation();
   } catch (err) {
     stopThinkingAnimation();

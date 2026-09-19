@@ -334,7 +334,9 @@ def add_documents_to_supabase(
         metadata["content_length"] = len(doc.page_content)
 
         # Safely handle both standard lists and Numpy arrays for embeddings
-        safe_embedding = embedding.tolist() if hasattr(embedding, "tolist") else embedding
+        safe_embedding = (
+            embedding.tolist() if hasattr(embedding, "tolist") else embedding
+        )
 
         rows.append(
             {
@@ -342,7 +344,7 @@ def add_documents_to_supabase(
                 "note_id": note_id,
                 "user_id": student_id,
                 "content": doc.page_content,
-                "embedding": safe_embedding,  
+                "embedding": safe_embedding,
                 "chunk_index": i,
                 "metadata": metadata,
             }
@@ -350,9 +352,7 @@ def add_documents_to_supabase(
 
     # ── Step 4: Batch insert (50 rows per request) ────────────────────────────
     try:
-        print(
-            f"  [vector_store] Adding {len(rows)} new chunk(s) to Supabase..."
-        )
+        print(f"  [vector_store] Adding {len(rows)} new chunk(s) to Supabase...")
         batch_size = 50
         for batch_start in range(0, len(rows), batch_size):
             batch = rows[batch_start : batch_start + batch_size]
@@ -455,9 +455,7 @@ def query_store(
             metadata = dict(row.get("metadata") or {})
             metadata["similarity"] = row["similarity"]
 
-            documents.append(
-                Document(page_content=row["content"], metadata=metadata)
-            )
+            documents.append(Document(page_content=row["content"], metadata=metadata))
 
         print(
             f"  → Retrieved {len(result.data)} chunk(s), "
@@ -479,8 +477,8 @@ def fetch_all_documents(
     Fetch every document chunk for a student's course + topic without ranking.
 
     Used by get_topic_chunks() in retriever.py to perform a full sweep of the
-    student's material before grouping into sections. Returns only original — 
-    this mirrors get_topic_chunks()'s existing behaviour where all content is 
+    student's material before grouping into sections. Returns only original —
+    this mirrors get_topic_chunks()'s existing behaviour where all content is
     fetched for notes and quiz chains.
 
     No similarity scoring — results are ordered by chunk_index (ingestion order).
@@ -527,13 +525,13 @@ def fetch_all_documents(
 
 
 def fetch_section_documents(
-    store: 'SupabaseStore',
+    store: "SupabaseStore",
     course: str,
     topic: str,
     section: str,
 ) -> List[Document]:
     """
-    Fetch all chunks tagged with a given section name for a specific student, 
+    Fetch all chunks tagged with a given section name for a specific student,
     course, and topic.
 
     Used by _expand_with_section_context() in retriever.py to pull all
@@ -541,7 +539,7 @@ def fetch_section_documents(
     seed results. This enriches the LLM context with the full section
     rather than just the matched fragment.
 
-    No condensed filter is applied — matches the original behaviour where 
+    No condensed filter is applied — matches the original behaviour where
     all chunks in a section are fetched regardless of condensed status.
 
     Args:
