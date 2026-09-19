@@ -104,7 +104,7 @@ def get_llm() -> BaseChatModel:
     env = os.environ.get("LLM_PROVIDER")
     if env == "gemini":
         return ChatGoogleGenerativeAI(
-            model="gemini-2.5-flash",
+            model="gemini-2.5-flash-lite",
             project=os.environ.get("GCP_PROJECT_ID"),
             location=os.environ.get("GCP_LOCATION"),
             vertexai=True,

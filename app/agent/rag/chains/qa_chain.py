@@ -38,7 +38,7 @@ import json
 import logging
 import time
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from json_repair import repair_json
 from langchain_core.documents import Document
@@ -54,7 +54,7 @@ from langmem import create_memory_manager  # LTM extraction only
 from app.database import supabase
 from app.agent.rag.retrieval.retriever import get_semantic_chunks
 from app.agent.rag.ingestion.vector_store import SupabaseStore
-from app.services.token_service import token_guard
+from app.services.token_service import token_guard, get_tokens_remaining, deduct_tokens
 from app.agent.rag.prompts import (
     REFORMULATION_PROMPT,
     QA_PROMPT_MAP,
@@ -858,6 +858,226 @@ def _call_qa_llm(
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# PHASE 1 ADDITION — streaming counterparts to _call_qa_llm / run_qa_chain
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+def _extract_streaming_answer_fragment(buffer: str) -> str:
+    """
+    Best-effort extraction of the (possibly still-growing) "answer" string
+    out of a partial/incomplete JSON blob, so it can be shown to the user
+    while the model is still generating. Does NOT validate or parse the
+    full JSON — that still happens, unchanged, once the stream completes
+    (see _call_qa_llm_stream). Purely a "reveal early" helper.
+
+    Returns "" if the "answer" key / its opening quote hasn't arrived yet.
+    """
+    key_pos = buffer.find('"answer"')
+    if key_pos == -1:
+        return ""
+    colon_pos = buffer.find(":", key_pos)
+    if colon_pos == -1:
+        return ""
+
+    i = colon_pos + 1
+    while i < len(buffer) and buffer[i] in " \t\n\r":
+        i += 1
+    if i >= len(buffer) or buffer[i] != '"':
+        return ""
+    i += 1  # past opening quote
+
+    out = []
+    while i < len(buffer):
+        ch = buffer[i]
+        if ch == "\\":
+            if i + 1 >= len(buffer):
+                break  # incomplete escape — wait for next chunk
+            nxt = buffer[i + 1]
+            escape_map = {
+                "n": "\n",
+                "t": "\t",
+                "r": "\r",
+                '"': '"',
+                "\\": "\\",
+                "/": "/",
+                "b": "\b",
+                "f": "\f",
+            }
+            if nxt in escape_map:
+                out.append(escape_map[nxt])
+                i += 2
+                continue
+            if nxt == "u":
+                if i + 6 <= len(buffer):
+                    try:
+                        out.append(chr(int(buffer[i + 2 : i + 6], 16)))
+                        i += 6
+                        continue
+                    except ValueError:
+                        break
+                break  # incomplete \uXXXX — wait for more
+            break
+        if ch == '"':
+            break  # unescaped closing quote — string is complete
+        out.append(ch)
+        i += 1
+
+    return "".join(out)
+
+
+def _call_qa_llm_stream(
+    llm: BaseChatModel,
+    question: str,
+    stm_summary: str,
+    ltm_context: str,
+    chunks: List[Document],
+    learning_pace: str,
+    current_topic: str,
+) -> Iterator[dict]:
+    """
+    Streaming counterpart to _call_qa_llm. Same prompt, same inputs, same
+    final JSON contract — the model is still asked for
+    {"answer": ..., "grounded": ...} and that JSON is still parsed with the
+    same parser + json_repair fallback used elsewhere in this file, so
+    nothing downstream that reads the parsed result changes.
+
+    The only difference is delivery: this consumes the LLM's token stream
+    and yields incremental slices of the "answer" field as they become
+    readable, instead of blocking until the full response is generated.
+
+    Yields:
+        {"type": "delta", "text": <new text since last delta>}  0+ times
+        {"type": "final", "result": {...}, "usage": {...}}       exactly once
+
+    Retry behavior (narrower than _call_qa_llm, deliberately):
+        - RPM / transient errors retry with the same backoff ladder, but
+          ONLY before any delta has reached the caller. Once content is on
+          screen, a dropped connection ends the stream rather than
+          restarting the LLM call and showing a confusing "rewind".
+        - If JSON parse AND json_repair both fail (pre-existing rare edge
+          case), instead of raising we fall back to the text already
+          extracted and shown on screen, with grounded = bool(chunks) —
+          so an answer the user already saw isn't discarded.
+    """
+    parser = JsonOutputParser()
+    prompt_string = QA_PROMPT_MAP.get(learning_pace, QA_PROMPT_MAP["average"])
+    prompt_template = ChatPromptTemplate.from_template(prompt_string)
+    chain = prompt_template | llm
+
+    memory_context_parts = []
+    if stm_summary:
+        memory_context_parts.append(
+            f"[Conversation Summary — what has been discussed so far]\n{stm_summary}"
+        )
+    if ltm_context:
+        memory_context_parts.append(
+            f"[Prior Knowledge — relevant concepts this student has encountered before]\n{ltm_context}"
+        )
+    memory_context_block = "\n\n".join(memory_context_parts)
+
+    grounding_instruction = (
+        GROUNDING_INSTRUCTION_CONTEXT if chunks else GROUNDING_INSTRUCTION_GENERAL
+    )
+    formatted_chunks = _format_chunks(chunks)
+
+    inputs = {
+        "question": question,
+        "context": formatted_chunks,
+        "topic": current_topic,
+        "grounding_instruction": grounding_instruction,
+        "memory_context": memory_context_block,
+    }
+
+    rpm_attempt = 0
+    any_delta_yielded = False
+
+    while rpm_attempt <= _MAX_RATE_LIMIT_RETRIES:
+        raw_text = ""
+        revealed_so_far = ""
+        usage_metadata: dict = {}
+
+        try:
+            for chunk in chain.stream(inputs):
+                piece = chunk.content or ""
+                raw_text += piece
+
+                chunk_usage = getattr(chunk, "usage_metadata", None)
+                if chunk_usage:
+                    usage_metadata = {
+                        k: v for k, v in chunk_usage.items() if isinstance(v, int)
+                    }
+
+                revealed = _extract_streaming_answer_fragment(raw_text)
+                if len(revealed) > len(revealed_so_far):
+                    delta = revealed[len(revealed_so_far) :]
+                    revealed_so_far = revealed
+                    any_delta_yielded = True
+                    yield {"type": "delta", "text": delta}
+
+        except Exception as e:
+            kind = _classify_rate_error(e)
+
+            if any_delta_yielded:
+                raise  # content already shown — don't retry, just end
+
+            if kind == "rpd":
+                raise RateLimitExhaustedError(
+                    kind="rpd",
+                    message=f"Daily quota exhausted during streaming QA LLM call. Error: {e}",
+                ) from e
+
+            if kind == "rpm" or _is_transient_connection_error(e):
+                if rpm_attempt >= _MAX_RATE_LIMIT_RETRIES:
+                    raise RateLimitExhaustedError(
+                        kind="rpm",
+                        message=f"Retries exhausted during streaming QA LLM call. Error: {e}",
+                    ) from e
+                backoff = (
+                    _RPM_BACKOFF_SECONDS[
+                        min(rpm_attempt, len(_RPM_BACKOFF_SECONDS) - 1)
+                    ]
+                    if kind == "rpm"
+                    else 2
+                )
+                print(
+                    f"[qa_chain] Streaming call failed pre-content ({kind}). Retrying in {backoff}s."
+                )
+                time.sleep(backoff)
+                rpm_attempt += 1
+                continue
+
+            raise RuntimeError(
+                f"Unexpected error during streaming QA LLM call. "
+                f"Error type: {type(e).__name__}. Error: {e}"
+            ) from e
+
+        # Stream finished — parse the full accumulated text exactly like
+        # _call_qa_llm does (same parser, same repair fallback).
+        try:
+            result = parser.parse(raw_text)
+        except Exception:
+            try:
+                repaired = repair_json(raw_text)
+                result = json.loads(repaired)
+            except Exception as repair_err:
+                print(
+                    f"[qa_chain] Streaming JSON parse+repair both failed — "
+                    f"falling back to extracted fragment. Error: {repair_err}"
+                )
+                result = {
+                    "answer": revealed_so_far or raw_text.strip(),
+                    "grounded": bool(chunks),
+                }
+
+        yield {"type": "final", "result": result, "usage": usage_metadata}
+        return
+
+    raise RateLimitExhaustedError(
+        kind="rpm", message="RPM retries exhausted during streaming QA LLM call."
+    )
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # ENTRY POINT 1 — list_conversations
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -1107,6 +1327,175 @@ def run_qa_chain(
         },
         usage_metadata=accumulated_usage,
     )
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# PHASE 1 ADDITION — streaming counterpart to run_qa_chain
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+def stream_qa_chain(
+    student_id: str,
+    chat_id: str,
+    from_condensed_notes: bool,
+    store: SupabaseStore,
+    llm: BaseChatModel,
+    learning_pace: str,
+    current_topic: str,
+    course: str = None,
+) -> Iterator[dict]:
+    """
+    Streaming counterpart to run_qa_chain. Identical pipeline — same
+    validation, _load_chat, question extraction, _query_ltm,
+    _reformulate_question, and get_semantic_chunks call (k-selection and
+    section-expansion are NOT touched here), same _update_stm_summary /
+    _save_chat / _update_ltm at the end. The only difference: the QA LLM
+    call streams text via _call_qa_llm_stream instead of blocking, and
+    this function is a generator.
+
+    NOT wrapped with @token_guard — that decorator expects one finished
+    return value with .usage_metadata attached, which doesn't fit a
+    generator. Instead this replicates token_guard's two steps by hand,
+    using the exact same two helpers it calls internally:
+        - get_tokens_remaining(student_id) before starting
+        - deduct_tokens(...) after the full answer is assembled
+
+    Yields:
+        {"type": "delta", "text": str}      0+ times
+        {"type": "done", "content": {...}}  once, on success — same shape
+            as run_qa_chain's _SyntheticResponse.content
+        {"type": "error", "message": str}   instead of "done", on failure.
+            Caller is responsible for rolling back the human message it
+            appended before calling this (same as the router already does
+            around run_qa_chain today).
+    """
+    if not student_id or not isinstance(student_id, str):
+        raise ValueError(
+            f"'student_id' must be a non-empty string. Got: {repr(student_id)}"
+        )
+    if not chat_id or not isinstance(chat_id, str):
+        raise ValueError(
+            f"'chat_id' must be a non-empty string UUID. Got: {repr(chat_id)}"
+        )
+    valid_paces = {"slow", "average", "fast"}
+    if learning_pace not in valid_paces:
+        raise ValueError(
+            f"'learning_pace' must be one of {valid_paces}. Got: {repr(learning_pace)}"
+        )
+
+    if get_tokens_remaining(student_id) <= 0:
+        yield {"type": "error", "message": "Token balance exhausted."}
+        return
+
+    accumulated_usage: dict = {}
+
+    chat_data = _load_chat(student_id, chat_id)
+    messages = chat_data["messages"]
+    stm_summary = chat_data["stm_summary"]
+    stm_turn_count = chat_data["stm_turn_count"]
+
+    question = _extract_last_human_message(messages)
+    if not question:
+        raise ValueError(
+            f"No human message found in chat '{chat_id}'. "
+            f"The router must append the student's message to chats.messages "
+            f"before calling stream_qa_chain()."
+        )
+
+    ltm_context = _query_ltm(student_id, question)
+
+    if stm_summary:
+        if USE_GEMINI:
+            time.sleep(_REQUEST_DELAY_SECONDS)
+        reformulated_question, reform_usage = _reformulate_question(
+            llm, question, stm_summary
+        )
+        accumulated_usage = _accumulate_tokens(accumulated_usage, reform_usage)
+    else:
+        reformulated_question = question
+
+    try:
+        chunks = get_semantic_chunks(
+            store=store,
+            query=reformulated_question,
+            course=course,
+            score_threshold=0.4,
+            topic=current_topic,
+            condensed=from_condensed_notes,
+        )
+    except Exception as e:
+        print(
+            f"[qa_chain] Retrieval failed (non-fatal, proceeding with empty context). Error: {e}"
+        )
+        chunks = []
+
+    source_pages = _extract_source_pages(chunks)
+
+    if USE_GEMINI:
+        time.sleep(_REQUEST_DELAY_SECONDS)
+
+    result = None
+    qa_usage: dict = {}
+    try:
+        for event in _call_qa_llm_stream(
+            llm=llm,
+            question=reformulated_question,
+            stm_summary=stm_summary,
+            ltm_context=ltm_context,
+            chunks=chunks,
+            learning_pace=learning_pace,
+            current_topic=current_topic,
+        ):
+            if event["type"] == "delta":
+                yield {"type": "delta", "text": event["text"]}
+            else:  # "final"
+                result = event["result"]
+                qa_usage = event["usage"]
+    except Exception as exc:
+        print(
+            f"[qa_chain] stream_qa_chain failed mid-generation — chat {chat_id}: {exc}"
+        )
+        yield {"type": "error", "message": str(exc)}
+        return
+
+    accumulated_usage = _accumulate_tokens(accumulated_usage, qa_usage)
+
+    answer = (result or {}).get("answer", "").strip()
+    grounded = bool((result or {}).get("grounded", False))
+
+    updated_summary = _update_stm_summary(stm_summary, question, answer, llm)
+    messages.append({"role": "assistant", "content": answer})
+    _save_chat(
+        chat_id=chat_id,
+        messages=messages,
+        updated_summary=updated_summary,
+        updated_turn_count=stm_turn_count + 1,
+    )
+
+    ltm_usage = _update_ltm(llm, question, answer, student_id)
+
+    # NOTE: if a provider ever doesn't attach usage_metadata to streaming
+    # chunks, this deducts 0 rather than crashing after the answer has
+    # already been shown to the student — failing token accounting after
+    # the fact is worse UX than under-deducting for one turn.
+    deduct_tokens(
+        student_id=student_id,
+        input_tokens=accumulated_usage.get("input_tokens", 0),
+        output_tokens=accumulated_usage.get("output_tokens", 0),
+        total_tokens=accumulated_usage.get("total_tokens", 0),
+        chain_name="stream_qa_chain",
+    )
+
+    yield {
+        "type": "done",
+        "content": {
+            "answer": answer,
+            "source_pages": source_pages,
+            "chat_id": chat_id,
+            "grounded": grounded,
+            "ltm_usage": ltm_usage,
+        },
+    }
 
 
 # ─────────────────────────────────────────────────────────────────────────────

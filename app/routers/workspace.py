@@ -34,13 +34,14 @@ Endpoints
 """
 
 import uuid
+import json
 import logging
 from uuid import UUID
 from datetime import datetime, timezone
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status, Response, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, StreamingResponse
 from postgrest.exceptions import APIError
 from fastapi.templating import Jinja2Templates
 
@@ -62,7 +63,7 @@ from app.schemas.workspace import (
 )
 from app.agent.rag.ingestion.embeddings import get_embedding_model
 from app.agent.rag.ingestion.vector_store import get_vector_store
-from app.agent.rag.chains.qa_chain import run_qa_chain
+from app.agent.rag.chains.qa_chain import run_qa_chain, stream_qa_chain
 
 logger = logging.getLogger(__name__)
 
@@ -174,6 +175,28 @@ def _extract_answer(ai_response) -> str:
     if hasattr(ai_response, "content") and isinstance(ai_response.content, dict):
         return ai_response.content.get("answer", "")
     return str(ai_response)
+
+
+def _sse_pack(event: str, data: dict) -> str:
+    """Format one Server-Sent Event frame. [PHASE 1 ADDITION]"""
+    return f"event: {event}\ndata: {json.dumps(data)}\n\n"
+
+
+def _rollback_human_message(chat_id: UUID, messages: list, now: str) -> None:
+    """
+    Remove the just-appended human message after a failed QA run.
+    [PHASE 1: extracted from send_message's old try/except so the
+    streaming path can call the same rollback logic.]
+    """
+    messages.pop()
+    try:
+        supabase.table("chats").update({"messages": messages, "updated_at": now}).eq(
+            "id", str(chat_id)
+        ).execute()
+    except Exception as rollback_exc:
+        logger.critical(
+            f"Failed to rollback orphaned human message in chat {chat_id}: {rollback_exc}"
+        )
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -378,7 +401,9 @@ def workspace_empty_page(
             else 0
         )
     except Exception as e:
-        logger.error(f"Error fetching token balance for empty workspace page (user {user_id}): {e}")
+        logger.error(
+            f"Error fetching token balance for empty workspace page (user {user_id}): {e}"
+        )
         # Non-fatal for this page — the header badge just won't be accurate.
         # Unlike the topic page, there's no other data on this screen that
         # depends on the DB being reachable, so we don't 503 the whole page
@@ -846,52 +871,57 @@ def send_message(
             detail="Network error sending message. Please check connection.",
         )
 
-    # ── 4. Run the QA chain ───────────────────────────────────────────────────
+        # ── 4. Run the QA chain (streaming — PHASE 1) ─────────────────────────────
     embedder = get_embedding_model()
     store = get_vector_store(user_id, embedder)
     llm = get_llm()
 
-    try:
-        # Assumption: run_qa_chain handles saving the AI's response to the DB
-        # and deducting the token from the user's profile.
-        ai_response = run_qa_chain(
-            student_id=user_id,
-            chat_id=str(chat_id),
-            from_condensed_notes=body.from_condensed_notes,
-            store=store,
-            llm=llm,
-            learning_pace=profile.get("learning_pace") or "average",
-            current_topic=topic["title"],
-            course=course["name"],
-        )
-    except Exception as exc:
-        # ── 5. Protected Rollback on chain failure ────────────────────────────
-        logger.error("run_qa_chain failed — user %s chat %s: %s", user_id, chat_id, exc)
-        messages.pop()  # Remove the human message
-
+    def event_stream():
         try:
-            supabase.table("chats").update(
+            for event in stream_qa_chain(
+                student_id=user_id,
+                chat_id=str(chat_id),
+                from_condensed_notes=body.from_condensed_notes,
+                store=store,
+                llm=llm,
+                learning_pace=profile.get("learning_pace") or "average",
+                current_topic=topic["title"],
+                course=course["name"],
+            ):
+                if event["type"] == "delta":
+                    yield _sse_pack("delta", {"text": event["text"]})
+                elif event["type"] == "done":
+                    yield _sse_pack(
+                        "done",
+                        {
+                            "chat_id": str(chat_id),
+                            "answer": event["content"]["answer"],
+                        },
+                    )
+                elif event["type"] == "error":
+                    logger.error(
+                        "stream_qa_chain reported error — user %s chat %s: %s",
+                        user_id,
+                        chat_id,
+                        event["message"],
+                    )
+                    _rollback_human_message(chat_id, messages, now)
+                    yield _sse_pack(
+                        "error",
+                        {
+                            "message": "The AI encountered an error generating a response. Please try again."
+                        },
+                    )
+        except Exception as exc:
+            logger.error(
+                "stream_qa_chain crashed — user %s chat %s: %s", user_id, chat_id, exc
+            )
+            _rollback_human_message(chat_id, messages, now)
+            yield _sse_pack(
+                "error",
                 {
-                    "messages": messages,
-                    "updated_at": now,
-                }
-            ).eq("id", str(chat_id)).execute()
-        except Exception as rollback_exc:
-            # If this logs, we have an orphaned human message, but because of
-            # our Idempotency Check in Step 1, it's actually completely harmless!
-            logger.critical(
-                f"Failed to rollback orphaned human message in chat {chat_id}: {rollback_exc}"
+                    "message": "The AI encountered an error generating a response. Please try again."
+                },
             )
 
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,  # Changed from 500 to 503
-            detail="The AI encountered an error generating a response. Please try again.",
-        )
-
-    # ── 6. Extract answer ─────────────────────────────────────────────────────
-    answer = _extract_answer(ai_response)
-
-    return SendMessageResponse(
-        chat_id=chat_id,
-        answer=answer,
-    )
+    return StreamingResponse(event_stream(), media_type="text/event-stream")

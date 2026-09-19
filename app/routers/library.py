@@ -218,6 +218,7 @@ def _enrich_topics(topics: list, user_id: str) -> List[TopicResponse]:
         )
     return enriched
 
+
 def _get_pretest_completion(topic_ids: List[str], user_id: str) -> dict:
     """Returns {topic_id: bool} — whether a comprehension pretest (attempt_number 0)
     exists for this user's student_topics row on each topic."""
@@ -768,12 +769,12 @@ async def create_topic(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to process document embeddings.",
         )
-        
+
     # --- ACTIVATE THE TOPIC ---
     # Only runs after Storage and Vector Store succeed!
-    supabase.table("topics").update({"status": "active"}).eq(
-        "id", topic_id
-    ).eq("user_id", user_id).execute()
+    supabase.table("topics").update({"status": "active"}).eq("id", topic_id).eq(
+        "user_id", user_id
+    ).execute()
 
     # Get the final created_at timestamp for the response
     final_topic = (

@@ -404,12 +404,49 @@ async function deleteConversationOnServer(topicId, chatId) {
   if (!res.ok) throw new Error(`Failed to delete conversation (${res.status})`);
   return res.json(); // SuccessResponse
 }
+async function consumeSSEStream(response, { onDelta, onDone, onError }) {
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+
+    let boundary;
+    while ((boundary = buffer.indexOf("\n\n")) !== -1) {
+      const rawEvent = buffer.slice(0, boundary);
+      buffer = buffer.slice(boundary + 2);
+
+      let eventType = "message";
+      let dataLine = "";
+      for (const line of rawEvent.split("\n")) {
+        if (line.startsWith("event:")) eventType = line.slice(6).trim();
+        else if (line.startsWith("data:")) dataLine = line.slice(5).trim();
+      }
+      if (!dataLine) continue;
+
+      let payload;
+      try {
+        payload = JSON.parse(dataLine);
+      } catch {
+        continue;
+      }
+
+      if (eventType === "delta") onDelta(payload.text);
+      else if (eventType === "done") onDone(payload.answer);
+      else if (eventType === "error") onError(payload.message);
+    }
+  }
+}
 async function postMessageToServer(
   topicId,
   chatId,
   messageId,
   message,
   isCondensed,
+  { onDelta, onDone } = {},
 ) {
   const payload = {
     message_id: messageId,
@@ -427,7 +464,6 @@ async function postMessageToServer(
     },
   );
 
-  if (res.ok) return res.json(); // SendMessageResponse { chat_id, answer }
   if (res.status === 409) {
     throw new StillProcessingError(
       "This message is currently being processed.",
@@ -438,9 +474,23 @@ async function postMessageToServer(
       "You have no tokens remaining. Please upgrade your plan.",
     );
   }
-  // 503 and anything else: treat as retryable — the message_id makes a
-  // retry safe regardless of which server-side step actually failed.
-  throw new Error(`Failed to send message (${res.status})`);
+  // Anything non-OK here happened BEFORE streaming started (idempotency
+  // check, token gate, ownership lookups) — same retryable-503 semantics
+  // as before.
+  if (!res.ok) throw new Error(`Failed to send message (${res.status})`);
+
+  // From here on it's a 200 OK SSE stream. A failure now arrives as an
+  // "error" event inside the stream rather than an HTTP status.
+  return new Promise((resolve, reject) => {
+    consumeSSEStream(res, {
+      onDelta: (text) => onDelta && onDelta(text),
+      onDone: (answer) => {
+        onDone && onDone(answer);
+        resolve({ answer });
+      },
+      onError: (message) => reject(new Error(message)),
+    }).catch(reject);
+  });
 }
 
 // =========================================================================
@@ -951,33 +1001,45 @@ async function sendChatMessage(input) {
   renderWorkspace();
   startThinkingAnimation();
 
+  let aiMsg = null;
+
   try {
-    const data = await postMessageToServer(
-      topicId,
-      chatId,
-      messageId,
-      prompt,
-      isCondensed,
-    );
+    await postMessageToServer(topicId, chatId, messageId, prompt, isCondensed, {
+      onDelta: (text) => {
+        if (!aiMsg) {
+          stopThinkingAnimation();
+          aiMsg = { role: "ai", content: "", streaming: true };
+          activeThread.messages.push(aiMsg);
+          AppState.isStreaming = true;
+        }
+        aiMsg.content += text;
+        renderWorkspace();
+      },
+      onDone: (answer) => {
+        if (aiMsg) {
+          aiMsg.content = answer; // reconcile with the authoritative final text
+          aiMsg.streaming = false;
+        }
+      },
+    });
     stopThinkingAnimation();
     activeThread.turn_count = (activeThread.turn_count || 0) + 1;
     activeThread.updated_at = new Date().toISOString();
-    await streamAIReply(activeThread, data.answer);
   } catch (err) {
     stopThinkingAnimation();
-    activeThread.messages.pop(); // remove the optimistic bubble by default
+    if (aiMsg) {
+      const idx = activeThread.messages.indexOf(aiMsg);
+      if (idx !== -1) activeThread.messages.splice(idx, 1);
+    }
+    activeThread.messages.pop(); // remove the optimistic human bubble by default
     if (err instanceof NoTokensError) {
       alert(err.message);
     } else if (err instanceof StillProcessingError) {
-      // The message *was* received server-side — restore it, no retry needed.
       activeThread.messages.push({ role: "human", content: prompt });
       alert(
         "The AI is still working on a reply to this message. Please wait a moment.",
       );
     } else {
-      // Any other failure (503, network drop, etc.) — safe to retry with
-      // the same message_id, since the idempotency check only cares about
-      // message_id, not what actually failed.
       activeThread.messages.push({
         role: "human",
         content: prompt,
@@ -1012,22 +1074,38 @@ async function retryFailedMessage() {
   renderWorkspace();
   startThinkingAnimation();
 
+  let aiMsg = null;
+
   try {
-    const data = await postMessageToServer(
-      fm.topicId,
-      fm.chatId,
-      fm.messageId,
-      fm.prompt,
-      fm.isCondensed,
-    );
+    await postMessageToServer(fm.topicId, fm.chatId, fm.messageId, fm.prompt, fm.isCondensed, {
+      onDelta: (text) => {
+        if (!aiMsg) {
+          stopThinkingAnimation();
+          const failedMsg = [...activeThread.messages]
+            .reverse()
+            .find((m) => m.role === "human" && m.failed && m.content === fm.prompt);
+          if (failedMsg) delete failedMsg.failed;
+          aiMsg = { role: "ai", content: "", streaming: true };
+          activeThread.messages.push(aiMsg);
+          AppState.isStreaming = true;
+        }
+        aiMsg.content += text;
+        renderWorkspace();
+      },
+      onDone: (answer) => {
+        if (aiMsg) {
+          aiMsg.content = answer;
+          aiMsg.streaming = false;
+        }
+      },
+    });
     stopThinkingAnimation();
-    const failedMsg = [...activeThread.messages]
-      .reverse()
-      .find((m) => m.role === "human" && m.failed && m.content === fm.prompt);
-    if (failedMsg) delete failedMsg.failed;
-    await streamAIReply(activeThread, data.answer);
   } catch (err) {
     stopThinkingAnimation();
+    if (aiMsg) {
+      const idx = activeThread.messages.indexOf(aiMsg);
+      if (idx !== -1) activeThread.messages.splice(idx, 1);
+    }
     if (err instanceof NoTokensError) {
       alert(err.message);
     } else if (err instanceof StillProcessingError) {
