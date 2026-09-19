@@ -278,6 +278,7 @@ const AppState = {
   // idempotency guarantee actually hold end-to-end.
   failedMessage: null,
   thinkingInterval: null,
+  thinkingStartTime: null,
 };
 
 function showToast(message, variant = "success") {
@@ -550,13 +551,28 @@ function updateSourceToggleUI() {
   });
 }
 
+// Formats milliseconds as "1s", "45s", "1m 0s", "1m 30s", etc. — matches
+// the elapsed-time readout shown next to the "Thinking..." bubble.
+function formatElapsedTime(ms) {
+  const totalSeconds = Math.floor(ms / 1000);
+  if (totalSeconds < 60) return `${totalSeconds}s`;
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${minutes}m ${seconds}s`;
+}
+
 function startThinkingAnimation() {
   stopThinkingAnimation(); // guard against a duplicate interval stacking up
+  AppState.thinkingStartTime = Date.now();
   let dots = 1;
   AppState.thinkingInterval = setInterval(() => {
     dots = (dots % 3) + 1; // cycles 1 -> 2 -> 3 -> 1...
     document.querySelectorAll(".thinking-ellipsis-text").forEach((el) => {
       el.textContent = "Thinking" + ".".repeat(dots);
+    });
+    const elapsed = formatElapsedTime(Date.now() - AppState.thinkingStartTime);
+    document.querySelectorAll(".thinking-timer-text").forEach((el) => {
+      el.textContent = elapsed;
     });
   }, 500);
 }
@@ -566,6 +582,7 @@ function stopThinkingAnimation() {
     clearInterval(AppState.thinkingInterval);
     AppState.thinkingInterval = null;
   }
+  AppState.thinkingStartTime = null;
 }
 function toggleSourceMode() {
   AppState.sourceMode =
@@ -806,10 +823,14 @@ function renderWorkspace() {
         ) {
           const typing = document.createElement("div");
           typing.className = "flex flex-col gap-xs";
+          const elapsedNow = AppState.thinkingStartTime
+            ? formatElapsedTime(Date.now() - AppState.thinkingStartTime)
+            : "0s";
           typing.innerHTML = `
     <span class="font-label-caps text-label-caps text-on-surface-variant font-bold">Denseless AI</span>
-    <div class="bg-surface-container-high text-on-surface-variant p-sm rounded-xl rounded-tl-none font-body-sm max-w-[85%] italic">
+    <div class="bg-surface-container-high text-on-surface-variant p-sm rounded-xl rounded-tl-none font-body-sm max-w-[85%] italic flex items-center gap-xs">
       <span class="thinking-ellipsis-text">Thinking.</span>
+      <span class="thinking-timer-text text-on-surface-variant/70 not-italic">${elapsedNow}</span>
     </div>
   `;
           inner.appendChild(typing);

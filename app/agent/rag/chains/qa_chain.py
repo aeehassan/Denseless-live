@@ -38,6 +38,7 @@ import json
 import logging
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
@@ -691,6 +692,59 @@ def _reformulate_question(
     return question, {}
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# PHASE 2 ADDITION — run independent steps concurrently instead of sequentially
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+def _run_ltm_and_reformulation_parallel(
+    student_id: str,
+    question: str,
+    stm_summary: str,
+    llm: BaseChatModel,
+) -> Tuple[str, str, dict]:
+    """
+    Runs _query_ltm and _reformulate_question at the same time instead of
+    one after another.
+
+    These two calls don't depend on each other's output — _query_ltm only
+    needs the raw question, _reformulate_question only needs the raw
+    question + stm_summary — so overlapping them takes roughly as long as
+    whichever one is slower, instead of the sum of both.
+
+    IMPORTANT: nothing is skipped, cached, or reused here. Both calls still
+    run in full, every single turn, exactly as before. This only changes
+    *when* they run relative to each other — it is a pure latency change,
+    not a retrieval-correctness change.
+
+    Returns:
+        (ltm_context, reformulated_question, reform_usage)
+    """
+
+    def _do_ltm():
+        return _query_ltm(student_id, question)
+
+    def _do_reform():
+        if not stm_summary:
+            print("[qa_chain] No STM context — reformulation skipped.")
+            return _reformulate_question(llm, question, stm_summary)
+        if USE_GEMINI:
+            time.sleep(_REQUEST_DELAY_SECONDS)
+        return _reformulate_question(llm, question, stm_summary)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        ltm_future = executor.submit(_do_ltm)
+        reform_future = executor.submit(_do_reform)
+
+        # .result() re-raises any exception from that thread here, exactly
+        # as if the call had been made directly — error behavior is
+        # unchanged, only the timing is.
+        ltm_context = ltm_future.result()
+        reformulated_question, reform_usage = reform_future.result()
+
+    return ltm_context, reformulated_question, reform_usage
+
+
 def _call_qa_llm(
     llm: BaseChatModel,
     question: str,
@@ -1241,22 +1295,19 @@ def run_qa_chain(
     else:
         print(f"[qa_chain] No prior summary — first turn in this conversation.")
 
-    # ── Step 3 — Query LTM for relevant memories ──────────────────────────────
+    # ── Step 3+4 — Query LTM and reformulate the question, concurrently ───────
+    # [PHASE 2: previously sequential. See _run_ltm_and_reformulation_parallel
+    # — both calls still run in full, every turn, nothing is skipped.]
 
-    ltm_context = _query_ltm(student_id, question)
-
-    # ── Step 4 — Reformulate question ─────────────────────────────────────────
-
-    if stm_summary:
-        if USE_GEMINI:
-            time.sleep(_REQUEST_DELAY_SECONDS)
-        reformulated_question, reform_usage = _reformulate_question(
-            llm, question, stm_summary
+    ltm_context, reformulated_question, reform_usage = (
+        _run_ltm_and_reformulation_parallel(
+            student_id=student_id,
+            question=question,
+            stm_summary=stm_summary,
+            llm=llm,
         )
-        accumulated_usage = _accumulate_tokens(accumulated_usage, reform_usage)
-    else:
-        reformulated_question = question
-        print("[qa_chain] No STM context — reformulation skipped.")
+    )
+    accumulated_usage = _accumulate_tokens(accumulated_usage, reform_usage)
 
     # ── Step 5 — Retrieve semantic chunks ─────────────────────────────────────
 
@@ -1404,17 +1455,17 @@ def stream_qa_chain(
             f"before calling stream_qa_chain()."
         )
 
-    ltm_context = _query_ltm(student_id, question)
-
-    if stm_summary:
-        if USE_GEMINI:
-            time.sleep(_REQUEST_DELAY_SECONDS)
-        reformulated_question, reform_usage = _reformulate_question(
-            llm, question, stm_summary
+    # [PHASE 2: previously sequential. See _run_ltm_and_reformulation_parallel
+    # — both calls still run in full, every turn, nothing is skipped.]
+    ltm_context, reformulated_question, reform_usage = (
+        _run_ltm_and_reformulation_parallel(
+            student_id=student_id,
+            question=question,
+            stm_summary=stm_summary,
+            llm=llm,
         )
-        accumulated_usage = _accumulate_tokens(accumulated_usage, reform_usage)
-    else:
-        reformulated_question = question
+    )
+    accumulated_usage = _accumulate_tokens(accumulated_usage, reform_usage)
 
     try:
         chunks = get_semantic_chunks(
