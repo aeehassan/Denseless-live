@@ -42,6 +42,7 @@ from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status, Response, Request
 from fastapi.responses import HTMLResponse, StreamingResponse
+from concurrent.futures import ThreadPoolExecutor
 from postgrest.exceptions import APIError
 from fastapi.templating import Jinja2Templates
 
@@ -197,6 +198,72 @@ def _rollback_human_message(chat_id: UUID, messages: list, now: str) -> None:
         logger.critical(
             f"Failed to rollback orphaned human message in chat {chat_id}: {rollback_exc}"
         )
+
+
+def _load_message_context_parallel(
+    topic_id: UUID,
+    chat_id: UUID,
+    user_id: str,
+):
+    """
+    Runs the three independent, read-only lookups needed at the start of
+    send_message concurrently instead of one after another:
+        - _get_topic_and_course  (needs only topic_id + user_id)
+        - _get_chat              (needs only chat_id + topic_id + user_id)
+        - learner_profiles fetch (needs only user_id)
+
+    None of these three depend on each other's output — they're only
+    combined afterward. Nothing is skipped or cached; all three still run
+    in full, every request. Pure latency change, same pattern as the
+    LTM + reformulation parallelization in qa_chain.py.
+
+    Exceptions (including HTTPException, with its original status code)
+    propagate exactly as before — .result() re-raises whatever the worker
+    thread raised. We call .result() in the same order the original
+    sequential code ran in, so if more than one lookup fails, the same
+    one "wins" as it did before.
+
+    Returns:
+        (topic, course, chat, profile)
+    """
+
+    def _do_topic_and_course():
+        return _get_topic_and_course(str(topic_id), user_id)
+
+    def _do_chat():
+        return _get_chat(str(chat_id), str(topic_id), user_id)
+
+    def _do_profile():
+        try:
+            profile_resp = (
+                supabase.table("learner_profiles")
+                .select("learning_pace, tokens_remaining")
+                .eq("user_id", user_id)
+                .limit(1)
+                .execute()
+            )
+            if not profile_resp.data:
+                raise HTTPException(status_code=404, detail="Learner profile not found")
+            return profile_resp.data[0]
+        except HTTPException:
+            raise
+        except Exception as e:
+            logger.error(f"Network error verifying tokens for chat {chat_id}: {e}")
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Connection issue while verifying profile.",
+            )
+
+    with ThreadPoolExecutor(max_workers=3) as executor:
+        topic_course_future = executor.submit(_do_topic_and_course)
+        chat_future = executor.submit(_do_chat)
+        profile_future = executor.submit(_do_profile)
+
+        topic, course = topic_course_future.result()
+        chat = chat_future.result()
+        profile = profile_future.result()
+
+    return topic, course, chat, profile
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -792,14 +859,22 @@ def send_message(
     current_user: dict = Depends(get_current_user),
 ):
     user_id = current_user["user_id"]
-    topic, course = _get_topic_and_course(str(topic_id), user_id)
-    chat = _get_chat(str(chat_id), str(topic_id), user_id)
+
+    # ── 1+2. Load topic/course, chat, and learner profile — concurrently ──────
+    # [PHASE 2: previously three sequential Supabase round-trips. None
+    # depends on the others' output — see _load_message_context_parallel.]
+    topic, course, chat, profile = _load_message_context_parallel(
+        topic_id, chat_id, user_id
+    )
 
     messages = list(chat.get("messages") or [])
     msg_id_str = str(body.message_id)
 
-    # ── 1. Idempotency Check (The Network Retry Guardrail) ────────────────────
+    # ── Idempotency Check (The Network Retry Guardrail) ────────────────────
     # If this exact message ID is already in the database, it's a network retry.
+    # NOTE: an idempotent retry still bypasses the token gate below, exactly
+    # as before — we just fetched profile earlier, we didn't move *when*
+    # it gets enforced.
     for i, msg in enumerate(messages):
         if msg.get("id") == msg_id_str:
             logger.info(f"Idempotent retry caught for message {msg_id_str}.")
@@ -819,27 +894,7 @@ def send_message(
                     detail="This message is currently being processed. Please wait a moment.",
                 )
 
-    # ── 2. Load learner profile & Token Gate ──────────────────────────────────
-    try:
-        profile_resp = (
-            supabase.table("learner_profiles")
-            .select("learning_pace, tokens_remaining")
-            .eq("user_id", user_id)
-            .limit(1)
-            .execute()
-        )
-        if not profile_resp.data:
-            raise HTTPException(status_code=404, detail="Learner profile not found")
-        profile = profile_resp.data[0]
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Network error verifying tokens for chat {chat_id}: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Connection issue while verifying profile.",
-        )
-
+    # ── Token Gate ──────────────────────────────────────────────────────────
     if (profile.get("tokens_remaining") or 0) <= 0:
         raise HTTPException(
             status_code=status.HTTP_402_PAYMENT_REQUIRED,

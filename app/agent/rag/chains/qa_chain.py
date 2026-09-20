@@ -64,6 +64,25 @@ from app.agent.rag.prompts import (
     GROUNDING_INSTRUCTION_GENERAL,
 )
 
+# ─────────────────────────────────────────────────────────────────────────────
+# DIAGNOSTIC ONLY — timing instrumentation to find where turn latency goes.
+# Pure logging, no behavior change. Safe to delete entirely once we've
+# identified the bottleneck; nothing else in this file depends on it.
+# ─────────────────────────────────────────────────────────────────────────────
+
+from contextlib import contextmanager
+
+
+@contextmanager
+def _timed_step(label: str):
+    start = time.perf_counter()
+    try:
+        yield
+    finally:
+        elapsed = time.perf_counter() - start
+        print(f"[timing] {label}: {elapsed:.2f}s")
+
+
 logging.basicConfig(level=logging.INFO)
 
 
@@ -1299,33 +1318,35 @@ def run_qa_chain(
     # [PHASE 2: previously sequential. See _run_ltm_and_reformulation_parallel
     # — both calls still run in full, every turn, nothing is skipped.]
 
-    ltm_context, reformulated_question, reform_usage = (
-        _run_ltm_and_reformulation_parallel(
-            student_id=student_id,
-            question=question,
-            stm_summary=stm_summary,
-            llm=llm,
+    with _timed_step("LTM + reformulation (parallel)"):
+        ltm_context, reformulated_question, reform_usage = (
+            _run_ltm_and_reformulation_parallel(
+                student_id=student_id,
+                question=question,
+                stm_summary=stm_summary,
+                llm=llm,
+            )
         )
-    )
     accumulated_usage = _accumulate_tokens(accumulated_usage, reform_usage)
 
     # ── Step 5 — Retrieve semantic chunks ─────────────────────────────────────
 
-    try:
-        chunks = get_semantic_chunks(
-            store=store,
-            query=reformulated_question,
-            course=course,
-            score_threshold=0.4,
-            topic=current_topic,
-            condensed=from_condensed_notes,
-        )
-        print(f"[qa_chain] Retrieved {len(chunks)} chunk(s).")
-    except Exception as e:
-        print(
-            f"[qa_chain] Retrieval failed (non-fatal, proceeding with empty context). Error: {e}"
-        )
-        chunks = []
+    with _timed_step("retrieval (get_semantic_chunks)"):
+        try:
+            chunks = get_semantic_chunks(
+                store=store,
+                query=reformulated_question,
+                course=course,
+                score_threshold=0.4,
+                topic=current_topic,
+                condensed=from_condensed_notes,
+            )
+            print(f"[qa_chain] Retrieved {len(chunks)} chunk(s).")
+        except Exception as e:
+            print(
+                f"[qa_chain] Retrieval failed (non-fatal, proceeding with empty context). Error: {e}"
+            )
+            chunks = []
 
     source_pages = _extract_source_pages(chunks)
 
@@ -1334,37 +1355,39 @@ def run_qa_chain(
     if USE_GEMINI:
         time.sleep(_REQUEST_DELAY_SECONDS)
 
-    result, qa_usage = _call_qa_llm(
-        llm=llm,
-        question=reformulated_question,
-        stm_summary=stm_summary,
-        ltm_context=ltm_context,
-        chunks=chunks,
-        learning_pace=learning_pace,
-        current_topic=current_topic,
-    )
+    with _timed_step("QA LLM call"):
+        result, qa_usage = _call_qa_llm(
+            llm=llm,
+            question=reformulated_question,
+            stm_summary=stm_summary,
+            ltm_context=ltm_context,
+            chunks=chunks,
+            learning_pace=learning_pace,
+            current_topic=current_topic,
+        )
     accumulated_usage = _accumulate_tokens(accumulated_usage, qa_usage)
 
     answer = result.get("answer", "").strip()
     grounded = bool(result.get("grounded", False))
-
     # ── Step 7 — Update STM summary + append assistant message + save ─────────
 
-    updated_summary = _update_stm_summary(stm_summary, question, answer, llm)
+    with _timed_step("STM update + save chat"):
+        updated_summary = _update_stm_summary(stm_summary, question, answer, llm)
 
-    # Append the assistant's message to the messages array
-    messages.append({"role": "assistant", "content": answer})
+        # Append the assistant's message to the messages array
+        messages.append({"role": "assistant", "content": answer})
 
-    _save_chat(
-        chat_id=chat_id,
-        messages=messages,
-        updated_summary=updated_summary,
-        updated_turn_count=stm_turn_count + 1,
-    )
+        _save_chat(
+            chat_id=chat_id,
+            messages=messages,
+            updated_summary=updated_summary,
+            updated_turn_count=stm_turn_count + 1,
+        )
 
     # ── Step 8 — Update LTM (per-response, LangMem decides relevance) ─────────
 
-    ltm_usage = _update_ltm(llm, question, answer, student_id)
+    with _timed_step("LTM update (post-answer, non-blocking to user)"):
+        ltm_usage = _update_ltm(llm, question, answer, student_id)
 
     # ── Step 9 — Return ───────────────────────────────────────────────────────
 
@@ -1457,30 +1480,32 @@ def stream_qa_chain(
 
     # [PHASE 2: previously sequential. See _run_ltm_and_reformulation_parallel
     # — both calls still run in full, every turn, nothing is skipped.]
-    ltm_context, reformulated_question, reform_usage = (
-        _run_ltm_and_reformulation_parallel(
-            student_id=student_id,
-            question=question,
-            stm_summary=stm_summary,
-            llm=llm,
+    with _timed_step("LTM + reformulation (parallel)"):
+        ltm_context, reformulated_question, reform_usage = (
+            _run_ltm_and_reformulation_parallel(
+                student_id=student_id,
+                question=question,
+                stm_summary=stm_summary,
+                llm=llm,
+            )
         )
-    )
     accumulated_usage = _accumulate_tokens(accumulated_usage, reform_usage)
 
-    try:
-        chunks = get_semantic_chunks(
-            store=store,
-            query=reformulated_question,
-            course=course,
-            score_threshold=0.4,
-            topic=current_topic,
-            condensed=from_condensed_notes,
-        )
-    except Exception as e:
-        print(
-            f"[qa_chain] Retrieval failed (non-fatal, proceeding with empty context). Error: {e}"
-        )
-        chunks = []
+    with _timed_step("retrieval (get_semantic_chunks)"):
+        try:
+            chunks = get_semantic_chunks(
+                store=store,
+                query=reformulated_question,
+                course=course,
+                score_threshold=0.4,
+                topic=current_topic,
+                condensed=from_condensed_notes,
+            )
+        except Exception as e:
+            print(
+                f"[qa_chain] Retrieval failed (non-fatal, proceeding with empty context). Error: {e}"
+            )
+            chunks = []
 
     source_pages = _extract_source_pages(chunks)
 
@@ -1489,6 +1514,7 @@ def stream_qa_chain(
 
     result = None
     qa_usage: dict = {}
+    _qa_llm_start = time.perf_counter()
     try:
         for event in _call_qa_llm_stream(
             llm=llm,
@@ -1504,6 +1530,9 @@ def stream_qa_chain(
             else:  # "final"
                 result = event["result"]
                 qa_usage = event["usage"]
+                print(
+                    f"[timing] QA LLM call (full generation): {time.perf_counter() - _qa_llm_start:.2f}s"
+                )
     except Exception as exc:
         print(
             f"[qa_chain] stream_qa_chain failed mid-generation — chat {chat_id}: {exc}"
@@ -1525,7 +1554,8 @@ def stream_qa_chain(
         updated_turn_count=stm_turn_count + 1,
     )
 
-    ltm_usage = _update_ltm(llm, question, answer, student_id)
+    with _timed_step("LTM update (post-answer, non-blocking to user)"):
+        ltm_usage = _update_ltm(llm, question, answer, student_id)
 
     # NOTE: if a provider ever doesn't attach usage_metadata to streaming
     # chunks, this deducts 0 rather than crashing after the answer has
