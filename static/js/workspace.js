@@ -491,6 +491,13 @@ async function postMessageToServer(
       } else if (eventType === "done") {
         finalAnswer = payloadObj.answer;
         onDone && onDone(payloadObj.answer);
+        // The server keeps the connection open a little longer to do
+        // background bookkeeping (saving the summary, updating memory,
+        // deducting tokens) that the user doesn't need to wait on. We
+        // already have everything we need, so stop reading here instead
+        // of waiting for the connection to fully close.
+        reader.cancel().catch(() => {});
+        return { answer: finalAnswer };
       } else if (eventType === "error") {
         streamError = payloadObj.message;
       }

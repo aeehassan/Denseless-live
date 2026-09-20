@@ -1540,35 +1540,16 @@ def stream_qa_chain(
         yield {"type": "error", "message": str(exc)}
         return
 
-    accumulated_usage = _accumulate_tokens(accumulated_usage, qa_usage)
+        accumulated_usage = _accumulate_tokens(accumulated_usage, qa_usage)
 
     answer = (result or {}).get("answer", "").strip()
     grounded = bool((result or {}).get("grounded", False))
 
-    updated_summary = _update_stm_summary(stm_summary, question, answer, llm)
-    messages.append({"role": "assistant", "content": answer})
-    _save_chat(
-        chat_id=chat_id,
-        messages=messages,
-        updated_summary=updated_summary,
-        updated_turn_count=stm_turn_count + 1,
-    )
-
-    with _timed_step("LTM update (post-answer, non-blocking to user)"):
-        ltm_usage = _update_ltm(llm, question, answer, student_id)
-
-    # NOTE: if a provider ever doesn't attach usage_metadata to streaming
-    # chunks, this deducts 0 rather than crashing after the answer has
-    # already been shown to the student — failing token accounting after
-    # the fact is worse UX than under-deducting for one turn.
-    deduct_tokens(
-        student_id=student_id,
-        input_tokens=accumulated_usage.get("input_tokens", 0),
-        output_tokens=accumulated_usage.get("output_tokens", 0),
-        total_tokens=accumulated_usage.get("total_tokens", 0),
-        chain_name="stream_qa_chain",
-    )
-
+    # [PHASE 2] Tell the client we're done as soon as the answer itself is
+    # ready — the student doesn't need to wait on STM/LTM housekeeping or
+    # token deduction to get their input box back. Everything below this
+    # yield still runs, in full, on this same request — it just runs
+    # after the user-visible part is already delivered, not before.
     yield {
         "type": "done",
         "content": {
@@ -1576,9 +1557,62 @@ def stream_qa_chain(
             "source_pages": source_pages,
             "chat_id": chat_id,
             "grounded": grounded,
-            "ltm_usage": ltm_usage,
         },
     }
+
+    def _post_done_stm_save():
+        try:
+            with _timed_step("STM update + save chat (post-done, background)"):
+                updated_summary = _update_stm_summary(stm_summary, question, answer, llm)
+                messages.append({"role": "assistant", "content": answer})
+                _save_chat(
+                    chat_id=chat_id,
+                    messages=messages,
+                    updated_summary=updated_summary,
+                    updated_turn_count=stm_turn_count + 1,
+                )
+        except Exception as e:
+            # Non-fatal by necessity: the client has already been told
+            # "done" and can't be un-told. Logged loudly so it's not silent.
+            print(f"[qa_chain] POST-DONE STM save failed for chat {chat_id}: {e}")
+
+    def _post_done_ltm_update():
+        try:
+            with _timed_step("LTM update (post-done, background)"):
+                _update_ltm(llm, question, answer, student_id)
+        except Exception as e:
+            print(f"[qa_chain] POST-DONE LTM update failed for chat {chat_id}: {e}")
+
+    def _post_done_token_deduction():
+        try:
+            # NOTE: if a provider ever doesn't attach usage_metadata to
+            # streaming chunks, this deducts 0 rather than crashing —
+            # failing token accounting after the answer was already shown
+            # is worse UX than under-deducting for one turn.
+            deduct_tokens(
+                student_id=student_id,
+                input_tokens=accumulated_usage.get("input_tokens", 0),
+                output_tokens=accumulated_usage.get("output_tokens", 0),
+                total_tokens=accumulated_usage.get("total_tokens", 0),
+                chain_name="stream_qa_chain",
+            )
+        except Exception as e:
+            print(f"[qa_chain] POST-DONE token deduction failed for chat {chat_id}: {e}")
+
+    # [PHASE 2] These three don't depend on each other's output — running
+    # them concurrently means they take roughly as long as the slowest
+    # one, not the sum of all three. Each still catches its own errors
+    # independently, exactly as it did running sequentially, so one
+    # failing has no effect on the others.
+    with _timed_step("STM+LTM+tokens (post-done, parallel)"):
+        with ThreadPoolExecutor(max_workers=3) as executor:
+            futures = [
+                executor.submit(_post_done_stm_save),
+                executor.submit(_post_done_ltm_update),
+                executor.submit(_post_done_token_deduction),
+            ]
+            for f in futures:
+                f.result()  # each function already swallows its own exceptions
 
 
 # ─────────────────────────────────────────────────────────────────────────────
