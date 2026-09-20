@@ -18,6 +18,8 @@ ReDoc:         http://127.0.0.1:8000/redoc
 import os
 from pathlib import Path
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -26,6 +28,7 @@ from fastapi.templating import Jinja2Templates
 from dotenv import load_dotenv
 
 from app.routers import auth, library, workspace, quizzes, analytics, dashboard
+from app.agent.rag.ingestion.embeddings import get_embedding_model
 
 # ── Load environment variables from .env ─────────────────────────
 load_dotenv()
@@ -34,6 +37,21 @@ load_dotenv()
 BASE_DIR = Path(__file__).resolve().parent.parent  # project root
 TEMPLATES_DIR = BASE_DIR / "templates"
 STATIC_DIR = BASE_DIR / "static"
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Warm the embedding model cache once, here, before the server starts
+    # accepting any requests — so even the very first chat message from
+    # the very first user doesn't pay the ~model-load cost. Uses the same
+    # default model_name as every call in workspace.py, so it lands in
+    # the same _model_cache entry and gets reused, not reloaded.
+    print("[startup] Warming embedding model cache...")
+    get_embedding_model()
+    print("[startup] Embedding model ready.")
+
+    yield  # app runs here
+
+    # (nothing needed on shutdown for this)
 
 # ── Create the FastAPI application ───────────────────────────────
 app = FastAPI(
@@ -47,6 +65,7 @@ app = FastAPI(
     version="1.0.0",
     docs_url="/docs",
     redoc_url="/redoc",
+    lifespan=lifespan,
 )
 
 # ── Mount static files (CSS, JS, images) ────────────────────────
