@@ -82,6 +82,7 @@ def get_embedding_model(
             model_kwargs=model_kwargs,
             encode_kwargs=encode_kwargs,
         )
+        _model_cache[model_name] = embeddings  # [FIX] was missing — cache was always empty
         embed_dim = len(embeddings.embed_query("hello"))
         print(
             f"  → Embedding model loaded successfully. Embedding dimension: {embed_dim}"
