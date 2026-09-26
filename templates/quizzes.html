@@ -437,6 +437,7 @@
         justify-content: center !important;
         padding-left: 0 !important;
         padding-right: 0 !important;
+        position: relative;
       }
 
       .sidebar-collapsed .px-md,
@@ -455,6 +456,33 @@
         border-radius: 0.25rem !important;
         margin-left: 0 !important;
       }
+
+      /* Tooltip for collapsed sidebar icons */
+.nav-tooltip {
+  position: absolute;
+  left: calc(100% + 12px);
+  top: 50%;
+  transform: translateY(-50%);
+  background-color: var(--inverse-surface);
+  color: var(--inverse-on-surface);
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-family: "Roboto", sans-serif;
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.15s ease, visibility 0.15s ease;
+  z-index: 60;
+  box-shadow: 0px 2px 8px rgba(0, 0, 0, 0.2);
+}
+
+.sidebar-collapsed a:hover .nav-tooltip,
+.sidebar-collapsed button:hover .nav-tooltip {
+  opacity: 1;
+  visibility: visible;
+}
 
       /* Mobile Drawer Styles */
       .mobile-drawer {
@@ -665,7 +693,7 @@
       </div>
 
       <!-- Navigation Links -->
-      <div class="flex-1 flex flex-col gap-base px-xs overflow-y-auto">
+      <div class="flex-1 flex flex-col gap-base px-xs">
         <a
           class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
           href="/dashboard"
@@ -788,6 +816,7 @@
         >
           <span class="material-symbols-outlined">dashboard</span>
           <span class="font-label-caps text-label-caps">Dashboard</span>
+          <span class="nav-tooltip">Dashboard</span>
         </a>
         <a
           class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
@@ -795,6 +824,7 @@
         >
           <span class="material-symbols-outlined">library_books</span>
           <span class="font-label-caps text-label-caps">Library</span>
+          <span class="nav-tooltip">Library</span>
         </a>
         <a
           class="flex items-center gap-sm px-sm py-xs rounded-lg transition-all text-on-surface-variant"
@@ -806,6 +836,7 @@
             >auto_awesome</span
           >
           <span class="font-label-caps text-label-caps">AI Workspace</span>
+          <span class="nav-tooltip">AI Workspace</span>
         </a>
         <a
           class="flex items-center gap-sm px-sm py-xs rounded-lg text-primary font-bold border-l-4 border-primary bg-surface-container-high"
@@ -813,6 +844,7 @@
         >
           <span class="material-symbols-outlined">quiz</span>
           <span class="font-label-caps text-label-caps">Quizzes</span>
+          <span class="nav-tooltip">Quizzes</span>
         </a>
         <a
           class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
@@ -820,6 +852,7 @@
         >
           <span class="material-symbols-outlined">insights</span>
           <span class="font-label-caps text-label-caps">Analytics</span>
+          <span class="nav-tooltip">Analytics</span>
         </a>
       </div>
 
@@ -833,6 +866,7 @@
         >
           <span class="material-symbols-outlined">settings</span>
           <span class="font-label-caps text-label-caps">Settings</span>
+          <span class="nav-tooltip">Settings</span>
         </a>
         <a
           class="flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
@@ -840,6 +874,7 @@
         >
           <span class="material-symbols-outlined">help</span>
           <span class="font-label-caps text-label-caps">Help</span>
+          <span class="nav-tooltip">Help</span>
         </a>
         <a
           class="logout-btn flex items-center gap-sm px-sm py-xs rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all"
@@ -847,6 +882,7 @@
         >
           <span class="material-symbols-outlined">logout</span>
           <span class="font-label-caps text-label-caps">Logout</span>
+          <span class="nav-tooltip">Logout</span>
         </a>
       </div>
     </nav>
