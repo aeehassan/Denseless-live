@@ -418,6 +418,7 @@ def trigger_quiz_generation(
         topic_id=str(topic_id),
         store=store,
         llm=llm,
+        simulated_today="2026-08-14",
     )
 
     status_code = result.get("status")
@@ -617,9 +618,9 @@ def submit_and_evaluate_quiz(
             quiz_id=quiz_id_str,
             llm=llm,
         )
-        supabase.table("topics").update({"pretest_completed": True}).eq(
-            "id", str(topic_id)
-        ).eq("user_id", user_id).execute()
+        # supabase.table("topics").update({"pretest_completed": True}).eq(
+        #     "id", str(topic_id)
+        # ).eq("user_id", user_id).execute()
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

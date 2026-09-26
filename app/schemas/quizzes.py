@@ -31,6 +31,7 @@ class TopicQuizzesResponse(BaseModel):
 
 class TriggerQuizRequest(BaseModel):
     quiz_id: UUID
+    simulated_today: str | None = None  # ISO date "YYYY-MM-DD" — dev/testing only
 
 # Secure Generation Schemas
 class QuizQuestionPublic(BaseModel):
