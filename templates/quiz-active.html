@@ -683,6 +683,28 @@
       ></div>
     </main>
 
+    <!-- Final-Quiz Feedback Survey Modal -->
+    <div
+      id="feedback-survey-modal"
+      class="hidden fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-md"
+    >
+      <div
+        class="bg-surface-container-lowest rounded-xl border border-outline-variant shadow-lg max-w-md w-full p-lg flex flex-col items-center text-center gap-md"
+      >
+        <span
+          class="material-symbols-outlined text-primary text-[40px]"
+          style="font-variation-settings: &quot;FILL&quot; 1"
+          >volunteer_activism</span
+        >
+        <h2 class="font-h3 text-h3 text-on-surface">One Last Thing!</h2>
+        <p class="font-body-md text-body-md text-on-surface-variant">
+          Thank you for taking part in my research study. Your feedback on this
+          experience is genuinely needed — it's what will help improve
+          Denseless. A short Google Form has just opened in a new tab; please
+          take a moment to fill it in before you go.
+        </p>
+      </div>
+    </div>
     <script>
       // =========================================================================
       // DENSELESS — QUIZ ACTIVE STATE ENGINE
@@ -694,11 +716,13 @@
       const AppState = {
         quizId: null,
         quizPhase: null,
+        topicId: null,
         topicTitle: "",
         questions: [], // [{question_id, level, question}]
         currentQuestionIndex: 0,
         userAnswers: {}, // { [question_id]: string }
         submitting: false,
+        isFinalQuiz: false,
       };
 
       // ---- Toast helper -----------------------------------------------------------
@@ -753,6 +777,7 @@
         const data = JSON.parse(raw);
         AppState.quizId = data.quiz_id;
         AppState.quizPhase = data.phase;
+        AppState.topicId = data.topic_id;
         AppState.topicTitle = data.topic_title || "Quiz";
         AppState.questions = data.questions || [];
 
@@ -892,6 +917,41 @@
         return res.json();
       }
 
+      // ---- Final Quiz Detection & Feedback Redirect --------------------------------
+
+      const GOOGLE_FEEDBACK_FORM_URL = "https://forms.gle/J6da67Mtu7JTcvx37";
+
+      async function isFinalRevisionQuiz(topicId, quizId) {
+        if (!topicId || !quizId) return false;
+        try {
+          const res = await fetch(`/quizzes/${topicId}/cards`, {
+            credentials: "include",
+          });
+          if (!res.ok) return false;
+          const data = await res.json();
+          const cards = data.cards || [];
+          const matchingCard = cards.find((card) => card.quiz_id === quizId);
+          if (!matchingCard) return false;
+          // Logical AND — must be BOTH Revision 4 AND the 6th quiz card overall
+          return (
+            matchingCard.title === "Revision 4" &&
+            matchingCard.name === "Quiz 6"
+          );
+        } catch (e) {
+          console.error("Failed to verify final-quiz status:", e);
+          return false;
+        }
+      }
+
+      // Must be called synchronously, right inside a click handler, with no
+      // awaits before it — otherwise the browser's popup blocker kicks in.
+      function openFeedbackFormTab() {
+        window.open(GOOGLE_FEEDBACK_FORM_URL, "_blank", "noopener,noreferrer");
+        document
+          .getElementById("feedback-survey-modal")
+          ?.classList.remove("hidden");
+      }
+
       // ---- Init ---------------------------------------------------------------
 
       document.addEventListener("DOMContentLoaded", () => {
@@ -905,6 +965,15 @@
 
         if (!loadFromSession()) return;
         renderActiveQuiz();
+
+        // Resolve in the background while they work through the quiz, so by the
+        // time they hit "Finish and Submit" on Q6 we already have the answer —
+        // no awaiting needed at click time.
+        isFinalRevisionQuiz(AppState.topicId, AppState.quizId).then(
+          (result) => {
+            AppState.isFinalQuiz = result;
+          },
+        );
 
         document
           .getElementById("btn-exit-quiz")
@@ -952,6 +1021,13 @@
               return;
             }
 
+            // Final question — fire the tab + modal INSTANTLY, before anything
+            // async, so it rides on this click's user-gesture activation.
+            if (AppState.isFinalQuiz) {
+              openFeedbackFormTab();
+            }
+            const submitStartedAt = Date.now();
+
             // Last question — submit instead of advancing.
             AppState.submitting = true;
             renderActiveQuiz();
@@ -961,7 +1037,19 @@
               sessionStorage.setItem("quiz_id_for_feedback", AppState.quizId);
               sessionStorage.setItem("quiz_topic_title", AppState.topicTitle);
               clearQuizSession();
-              window.location.href = "/quizzes/quiz-feedback";
+
+              if (AppState.isFinalQuiz) {
+                // Guarantee a minimum read time even if grading came back fast.
+                const remaining = Math.max(
+                  MODAL_MIN_DISPLAY_MS - (Date.now() - submitStartedAt),
+                  0,
+                );
+                setTimeout(() => {
+                  window.location.href = "/quizzes/quiz-feedback";
+                }, remaining);
+              } else {
+                window.location.href = "/quizzes/quiz-feedback";
+              }
               // Stop execution after redirect
               return;
             } catch (e) {

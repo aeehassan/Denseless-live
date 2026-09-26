@@ -458,31 +458,33 @@
       }
 
       /* Tooltip for collapsed sidebar icons */
-.nav-tooltip {
-  position: absolute;
-  left: calc(100% + 12px);
-  top: 50%;
-  transform: translateY(-50%);
-  background-color: var(--inverse-surface);
-  color: var(--inverse-on-surface);
-  padding: 6px 10px;
-  border-radius: 6px;
-  font-size: 12px;
-  font-family: "Roboto", sans-serif;
-  white-space: nowrap;
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  transition: opacity 0.15s ease, visibility 0.15s ease;
-  z-index: 60;
-  box-shadow: 0px 2px 8px rgba(0, 0, 0, 0.2);
-}
+      .nav-tooltip {
+        position: absolute;
+        left: calc(100% + 12px);
+        top: 50%;
+        transform: translateY(-50%);
+        background-color: var(--inverse-surface);
+        color: var(--inverse-on-surface);
+        padding: 6px 10px;
+        border-radius: 6px;
+        font-size: 12px;
+        font-family: "Roboto", sans-serif;
+        white-space: nowrap;
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+        transition:
+          opacity 0.15s ease,
+          visibility 0.15s ease;
+        z-index: 60;
+        box-shadow: 0px 2px 8px rgba(0, 0, 0, 0.2);
+      }
 
-.sidebar-collapsed a:hover .nav-tooltip,
-.sidebar-collapsed button:hover .nav-tooltip {
-  opacity: 1;
-  visibility: visible;
-}
+      .sidebar-collapsed a:hover .nav-tooltip,
+      .sidebar-collapsed button:hover .nav-tooltip {
+        opacity: 1;
+        visibility: visible;
+      }
 
       /* Mobile Drawer Styles */
       .mobile-drawer {
@@ -1062,7 +1064,6 @@
     </main>
 
     <script>
-
       // =========================================================================
       // DENSELESS — QUIZZES STATE ENGINE
       // =========================================================================
@@ -1305,6 +1306,7 @@
                           phase: result.phase,
                           questions: result.quiz,
                           topic_title: AppState.activeTopicTitle,
+                          topic_id: activeTopicId,
                         }),
                       );
                       sessionStorage.removeItem("quiz_answers");
