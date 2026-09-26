@@ -157,7 +157,7 @@ async def signup(payload: SignupRequest):
     #     "id": payload.id,  # We can use the same payload ID for the profile, or generate a new one on the client
     #     "user_id": payload.id,
     #     "learning_pace": payload.learning_pace,
-    #     "tokens_remaining": 1_000_000,
+    #     "tokens_remaining": 500_000,
     #     "tokens_used": 0,
     #     "strong_topics": [],
     #     "weak_topics": [],

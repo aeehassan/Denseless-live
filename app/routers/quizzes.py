@@ -418,7 +418,7 @@ def trigger_quiz_generation(
         topic_id=str(topic_id),
         store=store,
         llm=llm,
-        simulated_today="2026-08-14",
+        # simulated_today="2026-08-14",
     )
 
     status_code = result.get("status")

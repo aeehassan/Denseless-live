@@ -109,7 +109,7 @@ USE_GEMINI: bool = True
 _REQUEST_DELAY_SECONDS: int = 2
 
 # Backoff schedule (seconds) for RPM errors.]
-_RPM_BACKOFF_SECONDS: list[int] = [2, 5, 8]
+_RPM_BACKOFF_SECONDS: list[int] = [5, 15, 45]
 
 # Max outer (rate-limit) retries per section.
 # Mirrors len(_RPM_BACKOFF_SECONDS) — change both together.

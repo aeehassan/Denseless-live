@@ -51,7 +51,7 @@ logger = logging.getLogger(__name__)
 USE_GEMINI: bool = True
 
 _REQUEST_DELAY_SECONDS = 2
-_RPM_BACKOFF_SECONDS = [2, 5, 8]
+_RPM_BACKOFF_SECONDS = [5, 15, 45]
 _MAX_RATE_LIMIT_RETRIES = 3
 _MAX_QUIZ_RETRIES = 3
 

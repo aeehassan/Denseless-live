@@ -53,7 +53,7 @@ USE_GEMINI: bool = True # False → local Ollama, no delays, retry loop runs onc
 # True  → Gemini API, inter-call delays + RPM backoff active
 
 _REQUEST_DELAY_SECONDS = 5
-_RPM_BACKOFF_SECONDS = [15, 30, 60]
+_RPM_BACKOFF_SECONDS = [5, 15, 45]
 _MAX_RATE_LIMIT_RETRIES = 3
 
 PASS_THRESHOLD = 0.7

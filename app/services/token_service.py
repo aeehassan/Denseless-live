@@ -98,7 +98,7 @@ def _load_profile(student_id: str) -> dict:
         new_profile = {
             "user_id": student_id,
             "learning_pace": "average",
-            "tokens_remaining": 1_000_000,
+            "tokens_remaining": 500_000,
             "tokens_used": 0,
             "strong_topics": [],
             "weak_topics": []

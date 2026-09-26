@@ -93,7 +93,7 @@ logging.basicConfig(level=logging.INFO)
 USE_GEMINI: bool = True
 
 _REQUEST_DELAY_SECONDS: int = 2
-_RPM_BACKOFF_SECONDS: list[int] = [2, 5, 8]
+_RPM_BACKOFF_SECONDS: list[int] = [5, 15, 45]
 _MAX_RATE_LIMIT_RETRIES: int = 3
 _MAX_QA_RETRIES: int = 2
 
