@@ -16,6 +16,7 @@ env/
 
 # ── Environment secrets ──────────
 .env
+gcp-key.json
 
 # ── IDE / Editor ─────────────────
 .vscode/
