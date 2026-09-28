@@ -34,6 +34,10 @@ uvicorn app.main:app --reload
 
 Open [http://127.0.0.1:8000](http://127.0.0.1:8000) in your browser.
 
+## For testing purposes on live hosted server
+username: demo
+password: password
+
 ## Environment Variables
 
 Copy the block below into a new file named `.env` in the project root, then fill in each value. Never commit `.env` to git — it should already be in `.gitignore`.
