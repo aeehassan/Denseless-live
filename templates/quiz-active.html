@@ -526,6 +526,37 @@
       .shadow-inner {
         --tw-shadow-color: rgba(0, 0, 0, 0.06);
       }
+      
+      /* ── Mobile: ≤550px ── */
+      @media (max-width: 550px) {
+        #question-number-badge {
+          display: none !important;
+        }
+
+        #question-text {
+          text-align: center;
+        }
+
+        /* shrink the 48px padding on the scroll container and the question card */
+        .p-lg {
+          padding: 16px !important;
+        }
+
+        /* shrink the side padding on the header and footer buttons */
+        .px-lg {
+          padding-left: 16px !important;
+          padding-right: 16px !important;
+        }
+
+        /* hide the "Exit Quiz" text, keep only the X icon */
+        #btn-exit-quiz .font-label-caps {
+          display: none !important;
+        }
+
+        #btn-exit-quiz {
+          padding: 8px !important;
+        }
+      }
     </style>
   </head>
   <body class="bg-background text-on-background min-h-screen flex">
@@ -548,7 +579,7 @@
               >Question 1 of 10</span
             >
           </div>
-          <div class="flex items-center gap-md">
+          <div class="flex items-center gap-xs">
             <!-- Theme Toggle -->
             <button
               id="theme-toggle"

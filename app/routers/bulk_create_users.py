@@ -72,9 +72,7 @@ def get_supabase_client() -> Client:
     key = os.environ["SUPABASE_KEY"]
 
     if not url or not key:
-        logger.error(
-            "Missing SUPABASE_URL or SUPABASE_KEY environment variables."
-        )
+        logger.error("Missing SUPABASE_URL or SUPABASE_KEY environment variables.")
         sys.exit(1)
 
     return create_client(url, key)
@@ -133,9 +131,7 @@ def username_exists(supabase: Client, username: str) -> bool:
     Returns:
         True if a row with this username already exists.
     """
-    result = (
-        supabase.table("users").select("id").eq("username", username).execute()
-    )
+    result = supabase.table("users").select("id").eq("username", username).execute()
     return bool(result.data)
 
 

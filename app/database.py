@@ -11,7 +11,7 @@ Uses the service_role key, which bypasses all RLS policies freely.
 This is intentional — all 15 tables have RESTRICTIVE / USING (false)
 policies for anon and authenticated, meaning the service role is the
 only key that can read or write anything.
- 
+
 Never to expose this key on the frontend.
 """
 
