@@ -13,7 +13,7 @@
         document.documentElement.classList.toggle("dark", theme === "dark");
       })();
     </script>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content" />
     <title>Denseless - Active Quiz</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
@@ -526,7 +526,10 @@
       .shadow-inner {
         --tw-shadow-color: rgba(0, 0, 0, 0.06);
       }
-      
+      main.h-screen {
+        height: 100vh;   /* fallback */
+        height: 100dvh;  /* dynamic viewport: follows the visible area */
+      }
       /* ── Mobile: ≤550px ── */
       @media (max-width: 550px) {
         #question-number-badge {
@@ -1063,12 +1066,16 @@
             // Last question — submit instead of advancing.
             AppState.submitting = true;
             renderActiveQuiz();
+
+            let navigating = false;
+
             try {
               const result = await submitQuiz();
               sessionStorage.setItem("quiz_result", JSON.stringify(result));
               sessionStorage.setItem("quiz_id_for_feedback", AppState.quizId);
               sessionStorage.setItem("quiz_topic_title", AppState.topicTitle);
               clearQuizSession();
+              navigating = true;
 
               if (AppState.isFinalQuiz) {
                 // Guarantee a minimum read time even if grading came back fast.
@@ -1093,7 +1100,7 @@
               // Reset will be handled in finally
             } finally {
               // Only reset if we haven't navigated away
-              if (window.location.pathname === "/quizzes/quiz-active") {
+              if (!navigating) {
                 AppState.submitting = false;
                 renderActiveQuiz();
               }
