@@ -336,6 +336,11 @@
         --card-border: #30363d;
       }
 
+        html,
+      body {
+        height: 100%;
+      }
+
       /* Smooth transitions */
       body,
       body *:not(.theme-icon) {
@@ -527,8 +532,12 @@
         --tw-shadow-color: rgba(0, 0, 0, 0.06);
       }
       main.h-screen {
-        height: 100vh;   /* fallback */
-        height: 100dvh;  /* dynamic viewport: follows the visible area */
+        position: fixed;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        height: auto;
       }
       /* ── Mobile: ≤550px ── */
       @media (max-width: 550px) {
