@@ -18,6 +18,7 @@ require_paid      → paid users only — raises 403 for testers
 """
 
 import os
+from app.database import supabase
 from fastapi import Depends, HTTPException, status, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from langchain_core.language_models import BaseChatModel
@@ -50,7 +51,6 @@ def get_current_user(request: Request) -> dict:
     Raises:
         401 — token missing, invalid, or expired.
     """
-    # Extract the token directly from the browser's cookies
     token = request.cookies.get("access_token")
 
     if not token:
@@ -61,23 +61,42 @@ def get_current_user(request: Request) -> dict:
 
     try:
         payload = decode_access_token(token)
-        user_id: str = payload.get("sub")
-        username: str = payload.get("username")
-        role: str = payload.get("role")
-
-        if not user_id:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Token payload is missing required fields.",
-            )
-
-        return {"user_id": user_id, "username": username, "role": role}
-
     except JWTError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Token is invalid or has expired.",
         )
+
+    user_id = payload.get("sub")
+    if not user_id:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token payload is missing required fields.",
+        )
+
+    # Check the account still exists and is not soft-deleted
+    try:
+        result = (
+            supabase.table("users")
+            .select("id, username, role")
+            .eq("id", user_id)
+            .is_("deleted_at", "null")
+            .execute()
+        )
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Authentication service temporarily unavailable.",
+        )
+
+    if not result.data:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Account not found or has been deleted.",
+        )
+
+    user = result.data[0]
+    return {"user_id": user["id"], "username": user["username"], "role": user["role"]}
 
 
 def require_paid(current_user: dict = Depends(get_current_user)) -> dict:

@@ -25,7 +25,12 @@ from fastapi.responses import HTMLResponse
 
 from app.database import supabase
 from app.dependencies import get_current_user
-from app.core.security import hash_password, verify_password, create_access_token
+from app.core.security import (
+    hash_password,
+    verify_password,
+    create_access_token,
+    ACCESS_TOKEN_EXPIRE_MINUTES,
+)
 from app.schemas.auth import (
     SignupRequest,
     LoginRequest,
@@ -254,9 +259,9 @@ async def login(payload: LoginRequest, response: Response):
         key="access_token",
         value=token,
         httponly=True,
-        secure=False,  # Change to True when you deploy with HTTPS
+        secure=True,  # Change to True when you deploy with HTTPS
         samesite="lax",
-        max_age=3600,  # Set this to match your token expiration time in seconds
+        max_age=ACCESS_TOKEN_EXPIRE_MINUTES,  # 86400 seconds = 24 hours  # Set this to match your token expiration time in seconds
     )
 
     # Since the browser will handle the token automatically via the cookie,
