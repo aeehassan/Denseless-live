@@ -13,7 +13,7 @@
         document.documentElement.classList.toggle("dark", theme === "dark");
       })();
     </script>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0 />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Denseless - Active Quiz</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
@@ -336,7 +336,7 @@
         --card-border: #30363d;
       }
 
-        html,
+      html,
       body {
         height: 100%;
       }
@@ -539,6 +539,22 @@
         left: 0;
         height: auto;
       }
+
+      /* ── Desktop / all sizes: slimmer footer ── */
+      footer {
+        padding: 12px 24px !important;
+      }
+
+      #btn-previous,
+      #btn-next {
+        padding: 10px 24px !important;
+      }
+
+      #btn-previous .material-symbols-outlined,
+      #btn-next .material-symbols-outlined {
+        font-size: 20px;
+      }
+
       /* ── Mobile: ≤550px ── */
       @media (max-width: 550px) {
         #question-number-badge {
@@ -567,6 +583,38 @@
 
         #btn-exit-quiz {
           padding: 8px !important;
+        }
+
+        #btn-next #btn-next-label {
+          display: none;
+        }
+
+        #btn-previous span:nth-child(2) {
+          display: none;
+        }
+
+        /* shrink the footer bar */
+        footer {
+          padding: 8px 16px !important;
+        }
+
+        /* shrink the Previous / Next buttons */
+        #btn-previous,
+        #btn-next {
+          padding: 8px !important;
+        }
+
+        /* smaller icons inside them */
+        #btn-previous .material-symbols-outlined,
+        #btn-next .material-symbols-outlined {
+          font-size: 20px;
+        }
+      }
+
+      /* ── Mobile: ≤470px ── */
+      @media (max-width: 470px) {
+        #open-ended-container div span:nth-child(2) {
+          display: none;
         }
       }
     </style>

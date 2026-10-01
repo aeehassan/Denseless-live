@@ -38,6 +38,60 @@ Open [http://127.0.0.1:8000](http://127.0.0.1:8000) in your browser.
 username: demo
 password: password
 
+## Accessing & Updating the Production Server (Oracle Cloud)
+
+**Server:** Oracle Cloud Always Free VM (Ampere A1, Ubuntu 24.04), region US East (Ashburn)
+**Public IP:** 129.213.50.234 (reserved/static)
+**Domain:** https://denseless.duckdns.org
+**App runs as:** systemd service `denseless` (auto-starts on boot, auto-restarts on crash)
+
+#### 1. Connect via SSH
+From Windows PowerShell:
+```powershell
+ssh -i $HOME\.ssh\oracle_vm_key ubuntu@129.213.50.234
+```
+
+#### 2. Pull the latest code
+The repo is private, so Git needs the deploy key explicitly unless `~/.ssh/config` is set up (see note below).
+```bash
+cd ~/Denseless-live
+GIT_SSH_COMMAND="ssh -i ~/.ssh/deploy_key" git pull
+```
+
+#### 3. Install any new/updated dependencies
+```bash
+source venv/bin/activate
+pip install -r requirements.txt
+```
+
+#### 4. Restart the app and confirm it's healthy
+```bash
+sudo systemctl restart denseless
+sudo systemctl status denseless
+```
+Look for `active (running)` with a fresh "since" timestamp.
+
+#### 5. Watch live logs while testing
+In a second SSH window:
+```bash
+sudo journalctl -u denseless -f
+```
+Then test the live site (`https://denseless.duckdns.org`) and watch for errors in real time. `Ctrl+C` to stop watching (doesn't stop the app).
+
+---
+
+**One-time setup, if not already done:** to avoid typing `GIT_SSH_COMMAND=...` every time in step 2, add this once:
+```bash
+cat >> ~/.ssh/config << 'EOF'
+Host github.com
+  IdentityFile ~/.ssh/deploy_key
+  IdentitiesOnly yes
+EOF
+```
+After that, plain `git pull` works on its own.
+
+**Why these steps, briefly:** the app runs as a systemd service (not a manually-run terminal command), so it survives SSH disconnects and VM reboots on its own — but it also means a code update doesn't take effect until you explicitly `restart` it. Git access uses a read-only deploy key (not your personal GitHub login) scoped to just this repo, which is why it needs pointing at explicitly unless configured globally as above.
+
 ## Environment Variables
 
 Copy the block below into a new file named `.env` in the project root, then fill in each value. Never commit `.env` to git — it should already be in `.gitignore`.
