@@ -27,9 +27,7 @@ from jose import jwt
 
 SECRET_KEY: str = os.environ["JWT_SECRET_KEY"]
 ALGORITHM: str = os.environ["ALGORITHM"]
-ACCESS_TOKEN_EXPIRE_MINUTES: int = int(
-    os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", str(60 * 24 * 365))  # 1 year
-)
+ACCESS_TOKEN_EXPIRE_MINUTES: int = int(60 * 24 * 365 * 60)  # 1 year - Added 60s to result coz the value result is acc in seconds
 
 # ─── Password helpers ────────────────────────────────────────────────────────
 
