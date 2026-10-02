@@ -112,7 +112,6 @@ SUPABASE_KEY=
 # Run in terminal: openssl rand -hex 32
 JWT_SECRET_KEY=
 ALGORITHM="HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES=1440
 
 # --- LLM Provider ---
 # "ollama" = run a local model for development (no API key needed, see LLM_MODEL below)
