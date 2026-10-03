@@ -251,8 +251,8 @@ def _detect_phase(
         "blocked"          comprehension has 1 entry, notes_reviewed = False
         "post_test"        comprehension has 1 entry, notes_reviewed = True
         "schedule_pending" retention has 1 entry, revision_gates empty
-        "revision"         revision_gates exist, today matches locked date
-        "no_quiz_due"      revision_gates exist, today does not match
+        "revision"         revision_gates exist, a locked gate is due today or overdue
+        "no_quiz_due"      revision_gates exist, no locked gate is due yet        
         "series_complete"  all revision dates completed
 
     Args:
@@ -270,7 +270,7 @@ def _detect_phase(
     """
     student_topic_id = student_topic["id"]
     notes_reviewed = student_topic.get("notes_reviewed", False)
-    today = current_date.isoformat()
+    # today = current_date.isoformat()
 
     # Fetch related scores and revision gates using the foreign key
     scores_res = (
@@ -314,10 +314,16 @@ def _detect_phase(
 
     # Phase 4 — Revision
     if revision_gates:
-        # Check for a pending date matching today
-        for gate in revision_gates:
-            if gate["scheduled_date"] == today and gate["status"] == "locked":
-                return "revision", None
+        # A gate is due if it is still locked and its date is today or earlier.
+        # Overdue gates stay available until the student completes them.
+        due_gates = [
+            g
+            for g in revision_gates
+            if g["status"] == "locked"
+            and date.fromisoformat(g["scheduled_date"]) <= current_date
+        ]
+        if due_gates:
+            return "revision", None
 
         # Check if all dates are completed
         if all(g["status"] == "completed" for g in revision_gates):
@@ -347,6 +353,62 @@ def _detect_phase(
         "No quiz is currently scheduled. Complete the pre-test to begin.",
     )
 
+def _is_next_revision_overdue(student_topic_id: str, current_date: date) -> bool:
+    """
+    Returns True if the next quiz to be served is overdue, meaning the oldest
+    locked gate that is due has a scheduled_date before today.
+    """
+    res = (
+        supabase.table("revision_gates")
+        .select("scheduled_date")
+        .eq("student_topic_id", student_topic_id)
+        .eq("status", "locked")
+        .lte("scheduled_date", current_date.isoformat())
+        .order("scheduled_date")
+        .limit(1)
+        .execute()
+    )
+
+    if not res.data:
+        return False
+
+    return date.fromisoformat(res.data[0]["scheduled_date"]) < current_date
+
+def _was_overdue_quiz_taken_today(student_topic_id: str, current_date: date) -> bool:
+    """
+    Returns True if the revision quiz completed today belonged to a gate
+    scheduled before today (i.e. the student took an overdue quiz).
+
+    Revision quizzes are completed oldest-first, so the Nth retention attempt
+    corresponds to gate_number N.
+    """
+    score_res = (
+        supabase.table("topic_scores")
+        .select("attempt_number")
+        .eq("student_topic_id", student_topic_id)
+        .eq("score_type", "retention")
+        .eq("date", current_date.isoformat())
+        .order("attempt_number", desc=True)
+        .limit(1)
+        .execute()
+    )
+    if not score_res.data:
+        return False
+
+    attempt = score_res.data[0]["attempt_number"]
+
+    gate_res = (
+        supabase.table("revision_gates")
+        .select("scheduled_date")
+        .eq("student_topic_id", student_topic_id)
+        .eq("gate_number", attempt)
+        .limit(1)
+        .execute()
+    )
+    if not gate_res.data:
+        return False
+
+    return date.fromisoformat(gate_res.data[0]["scheduled_date"]) < current_date
 
 def _is_revision_already_done(student_topic_id: str, current_date: date) -> bool:
     """
@@ -387,7 +449,19 @@ def handle_quiz_request(
 
     Ensures relational records exist, fetches required metadata, detects
     the current phase, applies the notes_reviewed gate, generates the spaced
-    repetition schedule when triggered, and delegates quiz generation.
+    repetition schedule when triggered, enforces the one-revision-per-day
+    limit, and delegates quiz generation.
+
+    Revision scheduling behaviour:
+        - A revision quiz is served when the oldest locked gate is due today
+          OR overdue (scheduled_date <= today). Missing a scheduled date no
+          longer locks the student out of the quiz.
+        - Overdue quizzes are served oldest first, and a gate's
+          scheduled_date is never modified, so the date shown on the quiz
+          card always remains the original scheduled date.
+        - Only one revision quiz can be taken per day. Once a student has
+          completed a revision quiz today, any further due quiz is blocked
+          until tomorrow.
 
     Returns a response dict in all cases — never raises to the caller.
     The caller inspects response["status"] to determine next action.
@@ -415,13 +489,38 @@ def handle_quiz_request(
             Blocked (notes not reviewed):
                 {
                     "status":  "blocked",
-                    "message": "Please complete your study notes first."
+                    "message": "Please complete your study notes before taking the post-test..."
                 }
 
-            Not due yet:
+            Blocked (daily revision limit — a revision quiz was already taken
+            today). The message depends on the situation:
+
+                Overdue quiz waiting, or an overdue quiz was just taken and
+                another gate is scheduled for today:
+                {
+                    "status":  "blocked",
+                    "message": "You've already taken a revision quiz today. "
+                               "Your next overdue quiz will be available tomorrow."
+                }
+
+                Following the actual scheduled dates:
+                {
+                    "status":  "blocked",
+                    "message": "You have already completed your revision for today. "
+                               "Great job! See you at your next scheduled date."
+                }
+
+            Not due yet (next gate is in the future):
                 {
                     "status":         "no_quiz_due",
-                    "message":        "Your next revision is in 3 day(s)...",
+                    "message":        "No quiz is due today. Your next revision is in 3 day(s)...",
+                    "next_quiz_date": "2025-05-07"
+                }
+
+            Schedule created (returned right after the post-test):
+                {
+                    "status":         "no_quiz_due",
+                    "message":        "Great work completing your post-test. Your revision schedule has been set...",
                     "next_quiz_date": "2025-05-07"
                 }
 
@@ -436,7 +535,7 @@ def handle_quiz_request(
                     "status":  "error",
                     "message": "Descriptive error message."
                 }
-    """
+    """    
 
     # ── Input validation ──────────────────────────────────────────────────────
     for name, val in [
@@ -499,13 +598,27 @@ def handle_quiz_request(
     # ── Daily Limit Gate (Revision Only) ──────────────────────────────────────
     if phase == "revision":
         if _is_revision_already_done(student_topic["id"], current_date):
-            return {
-                "status": "blocked",
-                "message": (
-                    "You have already completed your revision for today. "
-                    "Great job! See you at your next scheduled date."
-                ),
-            }
+            overdue_message = (
+                "You've already taken a revision quiz today. "
+                "Your next overdue quiz will be available tomorrow."
+            )
+            on_schedule_message = (
+                "You have already completed your revision for today. "
+                "Great job! See you at your next scheduled date."
+            )
+
+            if _is_next_revision_overdue(student_topic["id"], current_date):
+                # Scenario 1: the next quiz waiting is overdue
+                message = overdue_message
+            elif _was_overdue_quiz_taken_today(student_topic["id"], current_date):
+                # Scenario 3: an overdue quiz was just taken, and the next
+                # gate is scheduled for today
+                message = overdue_message
+            else:
+                # Scenario 2: following the actual scheduled dates
+                message = on_schedule_message
+
+            return {"status": "blocked", "message": message}
 
     # ── Non-quiz phases — return early ────────────────────────────────────────
     if phase == "blocked":

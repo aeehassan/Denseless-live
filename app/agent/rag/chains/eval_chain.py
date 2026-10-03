@@ -383,31 +383,34 @@ def _update_profile_in_supabase(
             )
 
         # ── 3 — Mark revision gate completed ──────────────────────────────────
-        gate_result = (
-            supabase.table("revision_gates")
-            .select("id")
-            .eq("student_topic_id", student_topic_id)
-            .eq("scheduled_date", today)
-            .eq("status", "locked")
-            .limit(1)  # <-- FIX 2: Use limit(1) instead of maybe_single()
-            .execute()
-        )
+        # Complete the oldest locked gate that is due today or overdue, so it
+        # matches the order _detect_phase serves quizzes in. scheduled_date is
+        # never modified, so the quiz card keeps showing the original date.
+        if quiz_phase == "revision":
+            gate_result = (
+                supabase.table("revision_gates")
+                .select("id, scheduled_date")
+                .eq("student_topic_id", student_topic_id)
+                .eq("status", "locked")
+                .lte("scheduled_date", today)
+                .order("scheduled_date")
+                .limit(1)
+                .execute()
+            )
 
-        # If data is returned (meaning a gate exists and is locked for today)
-        if gate_result and gate_result.data:
-            supabase.table("revision_gates").update(
-                {
-                    "status":   "completed",
-                    # "feedback": session_feedback,
-                }
-            ).eq("id", gate_result.data[0]["id"]).execute() # <-- FIX 3: Index the list
-            print(
-                f"[eval_chain] Revision gate for {today} marked completed."
-            )
-        else:
-            print(
-                f"[eval_chain] No locked revision gate found for {today} — skipping."
-            )
+            if gate_result and gate_result.data:
+                gate = gate_result.data[0]
+                supabase.table("revision_gates").update(
+                    {"status": "completed"}
+                ).eq("id", gate["id"]).execute()
+                print(
+                    f"[eval_chain] Revision gate scheduled for "
+                    f"{gate['scheduled_date']} marked completed."
+                )
+            else:
+                print(
+                    f"[eval_chain] No due revision gate found as of {today}: skipping."
+                )
 
     except Exception as e:
         raise RuntimeError(
