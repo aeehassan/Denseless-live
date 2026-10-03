@@ -26,7 +26,7 @@ from jose import JWTError
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_ollama import ChatOllama
 
-from app.core.security import decode_access_token
+from app.core.security import decode_access_token, ACCESS_COOKIE_NAME
 
 # ─── Bearer scheme ───────────────────────────────────────────────────────────
 
@@ -51,7 +51,7 @@ def get_current_user(request: Request) -> dict:
     Raises:
         401 — token missing, invalid, or expired.
     """
-    token = request.cookies.get("access_token")
+    token = request.cookies.get(ACCESS_COOKIE_NAME)
 
     if not token:
         raise HTTPException(

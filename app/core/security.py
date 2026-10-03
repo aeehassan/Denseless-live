@@ -28,6 +28,7 @@ from jose import jwt
 SECRET_KEY: str = os.environ["JWT_SECRET_KEY"]
 ALGORITHM: str = os.environ["ALGORITHM"]
 ACCESS_TOKEN_EXPIRE_MINUTES: int = int(60 * 24 * 365 * 60)  # 1 year - Added 60s to result coz the value result is acc in seconds
+ACCESS_COOKIE_NAME: str = "denseless_access_token"
 
 # ─── Password helpers ────────────────────────────────────────────────────────
 

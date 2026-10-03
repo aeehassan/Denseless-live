@@ -91,7 +91,7 @@ class UpdateProfileRequest(BaseModel):
 class TokenResponse(BaseModel):
     """Returned on successful login."""
 
-    access_token: str
+    denseless_access_token: str
     token_type: str = "bearer"
     user_id: str
     username: str
@@ -100,7 +100,7 @@ class TokenResponse(BaseModel):
     model_config = {
         "json_schema_extra": {
             "example": {
-                "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+                "denseless_access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
                 "token_type": "bearer",
                 "user_id": "3f7e1a2b-...",
                 "username": "ada_love",

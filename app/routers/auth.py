@@ -31,6 +31,7 @@ from app.core.security import (
     verify_password,
     create_access_token,
     ACCESS_TOKEN_EXPIRE_MINUTES,
+    ACCESS_COOKIE_NAME
 )
 from app.schemas.auth import (
     SignupRequest,
@@ -197,7 +198,7 @@ async def signup(payload: SignupRequest):
 
 @router.get("/login", summary="Serve the login HTML page")
 async def serve_login_page(request: Request):
-    token = request.cookies.get("access_token")
+    token = request.cookies.get(ACCESS_COOKIE_NAME)
 
     if token:
         try:
@@ -267,7 +268,7 @@ async def login(payload: LoginRequest, response: Response):
 
     # 6. Set the HttpOnly Cookie
     response.set_cookie(
-        key="access_token",
+        key=ACCESS_COOKIE_NAME,
         value=token,
         httponly=True,
         secure=True,  # Change to True when you deploy with HTTPS
@@ -433,6 +434,6 @@ async def delete_account(current_user: dict = Depends(get_current_user)):
 )
 async def logout(response: Response):
     # This instructs the browser to immediately destroy the HttpOnly cookie
-    response.delete_cookie("access_token")
+    response.delete_cookie(ACCESS_COOKIE_NAME)
 
     return SuccessResponse(message="Logout successful. Proceed to redirect.")

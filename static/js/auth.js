@@ -173,7 +173,7 @@ async function handleLogout() {
       headers: {
         "Content-Type": "application/json",
         // Include your token if your backend requires it to identify the user
-        Authorization: `Bearer ${localStorage.getItem("access_token")}`,
+        Authorization: `Bearer ${localStorage.getItem("denseless_access_token")}`,
       },
     });
 
@@ -182,7 +182,7 @@ async function handleLogout() {
       console.log(data.message); // "Logout successful. Proceed to redirect."
 
       // 2. Clear the JWT from client storage
-      localStorage.removeItem("access_token");
+      localStorage.removeItem("denseless_access_token");
 
       // 3. Redirect to the login page
       window.location.href = "/login";
