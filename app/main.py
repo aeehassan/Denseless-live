@@ -23,6 +23,8 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.responses import RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
+from jose import JWTError
+from app.core.security import ACCESS_COOKIE_NAME, decode_access_token
 
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -101,5 +103,14 @@ app.include_router(dashboard.router)
 
 # ── Health-check / landing route ─────────────────────────────────
 @app.get("/", summary="API landing route")
-async def root():
-    return RedirectResponse(url="/dashboard")
+async def root(request: Request):
+    token = request.cookies.get(ACCESS_COOKIE_NAME)
+
+    if token:
+        try:
+            decode_access_token(token)
+            return RedirectResponse(url="/dashboard", status_code=302)
+        except JWTError:
+            pass  # Invalid or expired token: fall through to login
+
+    return RedirectResponse(url="/auth/login", status_code=302)
