@@ -19,22 +19,18 @@ import os
 from pathlib import Path
 
 from contextlib import asynccontextmanager
-
 from fastapi import FastAPI, Request
 from fastapi.responses import RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
 from jose import JWTError
+
 from app.core.security import ACCESS_COOKIE_NAME, decode_access_token
 
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from dotenv import load_dotenv
 
 from app.routers import auth, library, workspace, quizzes, analytics, dashboard
 from app.agent.rag.ingestion.embeddings import get_embedding_model
-
-# ── Load environment variables from .env ─────────────────────────
-load_dotenv()
 
 # ── Resolve project paths ────────────────────────────────────────
 BASE_DIR = Path(__file__).resolve().parent.parent  # project root

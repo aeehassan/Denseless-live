@@ -23,6 +23,10 @@ from typing import Optional
 
 from jose import jwt
 
+# ── Load environment variables from .env ─────────────────────────
+from dotenv import load_dotenv
+
+load_dotenv()
 # ─── Config ──────────────────────────────────────────────────────────────────
 
 SECRET_KEY: str = os.environ["JWT_SECRET_KEY"]
