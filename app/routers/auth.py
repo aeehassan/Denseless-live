@@ -21,7 +21,8 @@ from fastapi import APIRouter, Depends, HTTPException, status, Request, Response
 
 # from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
+from jose import JWTError
 
 from app.database import supabase
 from app.dependencies import get_current_user
@@ -39,6 +40,7 @@ from app.schemas.auth import (
     UserResponse,
     LearnerProfileResponse,
 )
+from app.core.security import decode_access_token
 from app.schemas.common import SuccessResponse
 
 # Initialize templates directly in the router
@@ -195,6 +197,15 @@ async def signup(payload: SignupRequest):
 
 @router.get("/login", summary="Serve the login HTML page")
 async def serve_login_page(request: Request):
+    token = request.cookies.get("access_token")
+
+    if token:
+        try:
+            decode_access_token(token)
+            return RedirectResponse(url="/dashboard", status_code=302)
+        except JWTError:
+            pass  # Invalid or expired token: fall through and show the login page
+
     return templates.TemplateResponse(
         request=request, name="login.html", context={"request": request}
     )

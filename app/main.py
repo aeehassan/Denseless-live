@@ -21,6 +21,7 @@ from pathlib import Path
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from fastapi.responses import RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from fastapi.staticfiles import StaticFiles
@@ -99,6 +100,6 @@ app.include_router(dashboard.router)
 
 
 # ── Health-check / landing route ─────────────────────────────────
-@app.get("/", tags=["Health"], summary="API health check")
+@app.get("/", summary="API landing route")
 async def root():
-    return {"status": "ok", "service": "Denseless API"}
+    return RedirectResponse(url="/dashboard")
