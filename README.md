@@ -2,6 +2,9 @@
 
 > A student-centric, web-based Generative AI learning platform designed to improve comprehension and long-term retention through Cognitive Load Adaptation and Spaced Repetition.
 
+## Future updates
+The system as-is targets people who want to know. Instead, it should target people who want to study and pass exams. Adjust it to serve as a plugin with a School Management System for universities. There'd be 3 categories of users: Admin, lecturers and students. Lecturers would use it to give sample exam standard Qs and Notes to students then the AI would study the pattern and test students on those Qs and similar sets. This would make them be certain that if they don't use the app, they most certainly will not pass exams/tests and then, they'll not retain info better.
+
 ## Tech Stack
 
 | Layer              | Technology                     |
